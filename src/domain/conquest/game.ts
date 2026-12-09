@@ -9,7 +9,8 @@
  * The CORE campaign (SPEC §9) runs at the end of every resolution: Hold 3/3 wins. A match also
  * ends when only one active player remains (forfeit, H-13) or at the turn limit (Influence, §14).
  * Secret missions (§11) and PACTs (§10) settle after the CORE check, in the SPEC §8 order.
- * Events wait for the owner's approval of the pool (OPEN-5) and are not part of this flow yet.
+ * Events (§12): the deck is dealt at the start; each turn's event is part of the start-of-turn board,
+ * and the next one is revealed with the turn report (§8 step 9). The deck itself stays private.
  */
 import { getLayout, type BoardLayout } from "../hex/layout.ts";
 import { checkOrders, emptySlots, ORDER_SLOTS, type Order, type OrderSlots } from "./orders.ts";
@@ -38,6 +39,7 @@ import {
   type PactState,
 } from "./pacts.ts";
 import { MAX_TROOPS } from "./targets.ts";
+import { CORE_TREMOR_GUARDIAN, dealEvents, eventOfTurn, type EventId } from "./events.ts";
 
 export const CORE_HOLD_TO_WIN = 3;
 export const CORE_INFLUENCE = 5;
@@ -85,6 +87,8 @@ export interface GameState {
   lastPacts: PactReport | null;
   /** Seats that completed their mission in the most recently resolved turn (each sees only their own). */
   lastMissionDone: number[];
+  /** The event deck: entry i is turn i + 2's event. Private: only the current and next are shown. */
+  events: EventId[];
 }
 
 export type Result = { ok: true } | { ok: false; error: string };
@@ -94,7 +98,27 @@ export const boardOf = (g: GameState): BoardState => ({
   layout: layoutOf(g),
   territories: g.territories,
   turn: g.turn,
+  event: currentEvent(g),
 });
+
+/** This turn's public event, or null (turn 1, or a game stored before events existed). */
+export const currentEvent = (g: GameState): EventId | null => eventOfTurn(g.events ?? [], g.turn);
+
+/**
+ * The event revealed with the turn report (§8 step 9): next turn's, once this turn has resolved
+ * and another turn follows. Null otherwise, so the deck is never shown early.
+ */
+export function nextEvent(g: GameState): EventId | null {
+  if (g.phase !== "resolution" || g.pendingEnd || g.turn >= g.totalTurns) return null;
+  return eventOfTurn(g.events ?? [], g.turn + 1);
+}
+
+/** Start-of-turn effects that are visible on the board: Core Tremor's guardian of 4. */
+function applyTurnStart(g: GameState) {
+  const core = layoutOf(g).coreId;
+  if (currentEvent(g) === "coreTremor" && g.territories[core]!.owner === null)
+    g.territories[core] = { owner: null, troops: CORE_TREMOR_GUARDIAN };
+}
 
 /** Small deterministic generator, so a game created without a random source is reproducible. */
 function seeded(seed: number): () => number {
@@ -107,7 +131,7 @@ function seeded(seed: number): () => number {
   };
 }
 
-/** `rand` deals the secret missions; the server passes a real random source. */
+/** `rand` deals the secret missions and then the event deck; the server passes a real random source. */
 export function createGame(
   players: number,
   totalTurns: number,
@@ -119,6 +143,7 @@ export function createGame(
   const territories: Territory[] = layout.tiles.map(() => ({ owner: null, troops: 0 }));
   territories[layout.coreId] = { owner: null, troops: CORE_GUARDIAN };
   layout.homes.forEach((h, seat) => (territories[h] = { owner: seat, troops: START_TROOPS }));
+  const missions = dealMissions(players, rand).map((offered) => newMissionState(offered));
   return {
     players,
     totalTurns,
@@ -137,10 +162,11 @@ export function createGame(
     pendingEnd: null,
     endReason: null,
     winners: [],
-    missions: dealMissions(players, rand).map((offered) => newMissionState(offered)),
+    missions,
     pacts: newPactState(players),
     lastPacts: null,
     lastMissionDone: [],
+    events: dealEvents(totalTurns, rand),
   };
 }
 
@@ -302,6 +328,7 @@ export function advance(g: GameState, now: number): void {
       else if (g.turn >= g.totalTurns) end(g, now, "turns");
       else {
         g.turn += 1;
+        applyTurnStart(g);
         g.phase = "planning";
         g.phaseStartedAt = now;
         g.phaseEndsAt = now + Math.round(PLANNING_MS * g.timeScale);
@@ -345,7 +372,15 @@ export function depart(g: GameState, seat: number, now: number): void {
   g.territories.forEach((t, id) => {
     if (t.owner !== seat || layout.tiles[id]!.kind === "home") return;
     g.territories[id] =
-      id === layout.coreId ? { owner: null, troops: CORE_GUARDIAN } : { owner: null, troops: 0 };
+      id === layout.coreId
+        ? {
+            owner: null,
+            troops:
+              currentEvent(g) === "coreTremor" && g.phase === "planning"
+                ? CORE_TREMOR_GUARDIAN
+                : CORE_GUARDIAN,
+          }
+        : { owner: null, troops: 0 };
   });
   if (g.core.holder === seat) g.core = { holder: null, hold: 0 };
   dropSeat(g.pacts, seat, g.turn);

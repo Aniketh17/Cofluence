@@ -9,11 +9,22 @@
  *   5. battles and CONQUER standoffs, each territory independently
  *   6. growth (with H-17 recovery growth on small players' Home Bases); an unheld CORE's guardian resets
  *
+ * The turn's public event (board.event, SPEC §12) only changes numbers these steps already use:
+ * see events.ts. Events never touch the CORE Hold counter, which game.ts computes afterwards.
+ *
  * Nothing here depends on seat number, slot timing or who locked first: every collection is keyed
  * and iterated by territory id, and every tie has a rule-based answer.
  */
+import type { EventId } from "./events.ts";
 import { ORDER_SLOTS, checkOrders, type Order, type OrderSlots } from "./orders.ts";
 import { MAX_TROOPS, type BoardState, type Territory } from "./targets.ts";
+import {
+  CORE_TREMOR_GUARDIAN,
+  conquerCostFor,
+  conquerTroopsFor,
+  fortifyBonusFor,
+  sideModifierFor,
+} from "./events.ts";
 
 export const FORTIFY_BONUS = 2;
 export const GROWTH_CAP = 3;
@@ -24,6 +35,9 @@ export const CORE_GUARDIAN = 6;
 export const RECOVERY_THRESHOLD = 3;
 export const RECOVERY_GROWTH = 3;
 export const RECOVERY_CAP = 8;
+/** Rally Call event: Home Base troops gained, and the cap. */
+export const RALLY_TROOPS = 3;
+export const RALLY_CAP = 8;
 
 export interface JointStrike {
   proposer: number;
@@ -44,7 +58,10 @@ export interface TurnInput {
 export interface BattleSide {
   /** Seats on this side: one seat, or a Joint Strike pair (proposer first). */
   seats: number[];
+  /** Battle strength: the troops sent, plus or minus this turn's event modifier (never below 0). */
   strength: number;
+  /** Troops sent (equal to strength unless an event changed it). */
+  sent: number;
   from: number[];
 }
 
@@ -93,11 +110,42 @@ export interface TurnReport {
   growth: { id: number; gain: number }[];
   /** Seats whose Home Base got recovery growth this turn (H-17). */
   recovery: number[];
+  /** This turn's event (SPEC §12), or null. */
+  event: EventId | null;
+  /** Rally Call: seats with the fewest territories, and the troops their Home Base gained. */
+  rally: { seat: number; gain: number }[];
 }
 
 export interface TurnResult {
   territories: Territory[];
   report: TurnReport;
+}
+
+/**
+ * One battle (SPEC §7, with this turn's event), from the strongest attacking side's strength, the
+ * next attacking side's strength (0 if alone), the garrison and the defence bonus. Shared by the
+ * engine and the planner's preview, so the forecast and the result can never disagree.
+ *  - Capture: the top side is strictly larger than every other side and the defence; survivors =
+ *    top − next largest. Blitz (Q2): a tie with the defence alone also captures, with 1 survivor.
+ *  - Otherwise the defender holds and loses (top − bonus), keeping at least 1; Hard Ground caps the
+ *    loss at 1. A territory is never owned with 0 troops.
+ */
+export function fight(
+  top: number,
+  rival: number,
+  garrison: number,
+  bonus: number,
+  event: EventId | null | undefined,
+): { captured: boolean; after: number } {
+  const defence = garrison + bonus;
+  const second = Math.max(rival, defence);
+  if (top > second) return { captured: true, after: top - second };
+  if (event === "blitz" && top > 0 && top === defence && top > rival) return { captured: true, after: 1 };
+  const loss = Math.max(0, top - bonus);
+  return {
+    captured: false,
+    after: Math.max(1, garrison - (event === "hardGround" ? Math.min(1, loss) : loss)),
+  };
 }
 
 /** Keeps each order only while the prefix stays valid, so one bad order can't void the rest. */
@@ -124,6 +172,7 @@ export function sanitize(
 export function resolveTurn(input: TurnInput): TurnResult {
   const { board } = input;
   const { layout } = board;
+  const event = board.event ?? null;
   const start = board.territories;
   const owner = start.map((t) => t.owner);
   const troops = start.map((t) => t.troops);
@@ -135,7 +184,11 @@ export function resolveTurn(input: TurnInput): TurnResult {
     conquests: [],
     growth: [],
     recovery: [],
+    event,
+    rally: [],
   };
+  // Core Tremor: an unheld CORE's guardian is 4 for this turn.
+  if (event === "coreTremor" && owner[layout.coreId] === null) troops[layout.coreId] = CORE_TREMOR_GUARDIAN;
 
   // 1. validate
   const orders: { seat: number; order: Order }[] = [];
@@ -151,19 +204,30 @@ export function resolveTurn(input: TurnInput): TurnResult {
   for (const { order } of orders) if (order.kind === "fortify") fortified.add(order.at);
   report.fortified = [...fortified].sort((a, b) => a - b);
 
-  // 3. reinforcements: all departures, then all arrivals (capped; overflow stays at the source)
+  // 3. reinforcements: all departures, then all arrivals (capped; overflow stays at the source).
+  // Supply Lines adds 1 troop to each delivery; that extra troop is lost if the destination is full.
   const moves = orders.filter((x) => x.order.kind === "reinforce") as {
     seat: number;
     order: Extract<Order, { kind: "reinforce" }>;
   }[];
   for (const { order } of moves) troops[order.from]! -= order.count;
+  const delivered: MoveReport[] = [];
   for (const { seat, order } of moves) {
-    const room = MAX_TROOPS - troops[order.to]!;
-    const arrive = Math.max(0, Math.min(order.count, room));
+    const room = Math.max(0, MAX_TROOPS - troops[order.to]!);
+    const arrive = Math.min(order.count, room);
     troops[order.to]! += arrive;
     troops[order.from]! += order.count - arrive;
-    report.reinforcements.push({ seat, from: order.from, to: order.to, count: arrive });
+    delivered.push({ seat, from: order.from, to: order.to, count: arrive });
   }
+  // The extra troops are added only after every real troop has arrived, in a fixed order, so the
+  // order in which a player placed their moves can never change where any troop ends up.
+  if (event === "supplyLines")
+    for (const d of [...delivered].sort((x, y) => x.to - y.to || x.from - y.from || x.seat - y.seat))
+      if (troops[d.to]! < MAX_TROOPS) {
+        troops[d.to]! += 1;
+        d.count += 1;
+      }
+  report.reinforcements.push(...delivered);
 
   // 4. departures
   const joint = new Map<string, number>(); // `${seat}:${target}` -> side leader (the proposer)
@@ -174,6 +238,7 @@ export function resolveTurn(input: TurnInput): TurnResult {
   }
   const attacks = new Map<number, Map<number, BattleSide>>(); // target -> side leader -> side
   const conquers = new Map<number, { seat: number; from: number }[]>();
+  const conquerCost = conquerCostFor(event);
   for (const { seat, order } of orders) {
     if (order.kind === "attack") {
       troops[order.from]! -= order.count;
@@ -181,12 +246,13 @@ export function resolveTurn(input: TurnInput): TurnResult {
       if (!sides) attacks.set(order.to, (sides = new Map()));
       const leader = joint.get(`${seat}:${order.to}`) ?? seat;
       let side = sides.get(leader);
-      if (!side) sides.set(leader, (side = { seats: [], strength: 0, from: [] }));
+      if (!side) sides.set(leader, (side = { seats: [], strength: 0, sent: 0, from: [] }));
       if (!side.seats.includes(seat)) side.seats.push(seat);
       side.strength += order.count;
+      side.sent += order.count;
       if (!side.from.includes(order.from)) side.from.push(order.from);
     } else if (order.kind === "conquer") {
-      troops[order.from]! -= 1;
+      troops[order.from]! -= conquerCost;
       let list = conquers.get(order.to);
       if (!list) conquers.set(order.to, (list = []));
       list.push({ seat, from: order.from });
@@ -205,7 +271,14 @@ export function resolveTurn(input: TurnInput): TurnResult {
     }
   }
 
+  // Event modifiers (War Drums +1, Exhaustion −1 except at the CORE) apply to every attacking side.
+  for (const [target, sides] of attacks) {
+    const mod = sideModifierFor(event, target === layout.coreId);
+    for (const side of sides.values()) side.strength = Math.max(0, side.sent + mod);
+  }
+
   // 5a. battles
+  const fortifyBonus = fortifyBonusFor(event, FORTIFY_BONUS);
   for (const target of [...attacks.keys()].sort((a, b) => a - b)) {
     const sides = [...attacks.get(target)!.values()].sort(
       (a, b) => b.strength - a.strength || a.seats[0]! - b.seats[0]!,
@@ -213,18 +286,16 @@ export function resolveTurn(input: TurnInput): TurnResult {
     const defender = owner[target]!;
     const garrison = troops[target]!;
     const isFortified = defender !== null && fortified.has(target);
-    const bonus = isFortified ? FORTIFY_BONUS : 0;
+    const bonus = isFortified ? fortifyBonus : 0;
     const defence = garrison + bonus;
     const top = sides[0]!;
-    const second = Math.max(sides[1]?.strength ?? 0, defence);
+    const result = fight(top.strength, sides[1]?.strength ?? 0, garrison, bonus, event);
     let captor: number | null = null;
-    if (top.strength > second) {
+    if (result.captured) {
       captor = top.seats[0]!;
       owner[target] = captor;
-      troops[target] = top.strength - second;
-    } else {
-      troops[target] = Math.max(1, garrison - Math.max(0, top.strength - bonus));
     }
+    troops[target] = result.after;
     report.battles.push({
       target,
       defender,
@@ -243,20 +314,26 @@ export function resolveTurn(input: TurnInput): TurnResult {
     const seats = [...new Set(list.map((c) => c.seat))].sort((a, b) => a - b);
     if (seats.length === 1) {
       owner[target] = seats[0]!;
-      troops[target] = 1;
+      troops[target] = conquerTroopsFor(event);
       report.conquests.push({ target, seats, winner: seats[0]! });
     } else {
       // standoff: every troop returns home, if home is still theirs
-      for (const c of list) if (owner[c.from] === c.seat) troops[c.from]! += 1;
+      for (const c of list) if (owner[c.from] === c.seat) troops[c.from]! += conquerCost;
       report.conquests.push({ target, seats, winner: null });
     }
   }
 
   // 6. growth. Recovery eligibility is counted now: after battles and conquests, before growth.
+  const grownFrom = troops.slice();
   const counts = new Map<number, number>();
   owner.forEach((o, id) => {
     if (o !== null && id !== layout.coreId) counts.set(o, (counts.get(o) ?? 0) + 1);
   });
+  // Growth amounts this turn. Bountiful Harvest doubles every amount (recovery +6 up to 8, Q1);
+  // Scorched Earth stops all growth except on Home Bases; Prosperity lifts land and Gates to 4.
+  const harvest = event === "harvest" ? 2 : 1;
+  const landGain = event === "scorchedEarth" ? 0 : harvest;
+  const landCap = event === "prosperity" ? GROWTH_CAP + 1 : GROWTH_CAP;
   for (const t of layout.tiles) {
     const o = owner[t.id]!;
     if (t.id === layout.coreId && o === null) {
@@ -268,10 +345,31 @@ export function resolveTurn(input: TurnInput): TurnResult {
     if (t.kind === "home") {
       const recovering = (counts.get(o) ?? 0) <= RECOVERY_THRESHOLD;
       const [gain, cap] = recovering ? [RECOVERY_GROWTH, RECOVERY_CAP] : [HOME_GROWTH, HOME_CAP];
-      troops[t.id] = before < cap ? Math.min(cap, before + gain) : before;
+      troops[t.id] = before < cap ? Math.min(cap, before + gain * harvest) : before;
       if (recovering) report.recovery.push(o);
-    } else if (before < GROWTH_CAP) troops[t.id] = before + 1;
-    if (troops[t.id] !== before) report.growth.push({ id: t.id, gain: troops[t.id]! - before });
+    } else {
+      // A held CORE grows like ordinary land, except that Prosperity lifts only land and Gates.
+      const cap = t.id === layout.coreId ? GROWTH_CAP : landCap;
+      if (before < cap) troops[t.id] = Math.min(cap, before + landGain);
+    }
+  }
+  layout.tiles.forEach((t) => {
+    const gain = troops[t.id]! - grownFrom[t.id]!;
+    if (gain !== 0 && owner[t.id] !== null) report.growth.push({ id: t.id, gain });
+  });
+  // Rally Call: the active player(s) with the fewest territories (counted after battles, like
+  // recovery) gain +3 on their Home Base, up to 8, on top of growth.
+  if (event === "rallyCall") {
+    const seats = [...input.active.keys()].filter((s) => input.active[s]);
+    const fewest = Math.min(...seats.map((s) => counts.get(s) ?? 0));
+    for (const s of seats) {
+      if ((counts.get(s) ?? 0) !== fewest) continue;
+      const home = layout.homes[s]!;
+      if (owner[home] !== s) continue;
+      const before = troops[home]!;
+      troops[home] = Math.max(before, Math.min(RALLY_CAP, before + RALLY_TROOPS));
+      report.rally.push({ seat: s, gain: troops[home]! - before });
+    }
   }
 
   return {

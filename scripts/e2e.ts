@@ -101,6 +101,7 @@ const boardOf = (v: RoomView): BoardState => ({
   layout: getLayout(v.match!.players),
   territories: v.match!.territories,
   turn: v.match!.turn,
+  event: v.match!.event,
 });
 
 /** Up to three random orders that are legal together, chosen with the same rules the server uses. */
@@ -423,6 +424,48 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
     "every match view carries the public CORE tracker",
   );
   ok(res && res.board.length === layout.tiles.length, "results include the final board");
+  {
+    // SPEC §12: one public event per turn from turn 2, the same for everyone, never repeated; the next
+    // one only with the turn report; the deck itself never sent to any client.
+    const byTurn = new Map<number, Set<string>>();
+    const next = new Map<number, Set<string>>();
+    let leaked = false;
+    for (const c of clients)
+      for (const r of c.raw) {
+        if (!r.includes('"t":"state"') || !r.includes('"match":{')) continue;
+        if (/"events":\[/.test(r)) leaked = true;
+        const v = JSON.parse(r) as { view?: RoomView };
+        const mv = v.view?.match;
+        if (!mv) continue;
+        if (!byTurn.has(mv.turn)) byTurn.set(mv.turn, new Set());
+        byTurn.get(mv.turn)!.add(String(mv.event));
+        if (mv.phase === "planning" && mv.nextEvent !== null) leaked = true;
+        if (mv.phase === "resolution") {
+          if (!next.has(mv.turn)) next.set(mv.turn, new Set());
+          next.get(mv.turn)!.add(String(mv.nextEvent));
+        }
+      }
+    const per = [...byTurn.entries()].sort((x, y) => x[0] - y[0]);
+    ok(
+      per.every(([turn, set]) => set.size === 1 && (turn === 1) === set.has("null")),
+      "every player sees the same event each turn, and none on turn 1",
+    );
+    const dealt = per.filter(([t]) => t >= 2).map(([, set]) => [...set][0]!);
+    ok(new Set(dealt).size === dealt.length, `no event repeats in the match (${dealt.length} seen)`);
+    ok(
+      per.every(([turn, set]) => turn >= 5 || (!set.has("coreTremor") && !set.has("sealedBridges"))),
+      "Core Tremor and Sealed Bridges never appear before turn 5",
+    );
+    ok(
+      [...next.entries()].every(([turn, set]) => {
+        const shown = [...set].filter((x) => x !== "null");
+        const actual = byTurn.get(turn + 1);
+        return set.size === 1 && (!actual || shown.length === 0 || actual.has(shown[0]!));
+      }),
+      "the next event is revealed with the turn report, and it is the event that follows",
+    );
+    ok(!leaked, "the event deck is never sent, and the next event is never shown during planning");
+  }
   {
     // H-22: one random orientation per match, the same in every view and in the results
     const seen = new Set<number>();

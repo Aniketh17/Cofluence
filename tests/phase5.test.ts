@@ -7,7 +7,7 @@ import {
   advance,
   answerPact,
   chooseMission,
-  createGame,
+  createGame as createDealtGame,
   depart,
   proposePact,
   resolveNow,
@@ -29,6 +29,12 @@ import { walkDistances } from "../src/domain/hex/fairness.ts";
 import { routeOf } from "../src/client/tutorial/lessons.ts";
 
 const T0 = 7_000_000;
+/** These scenarios test missions and PACTs under the plain rules, so their games have no events. */
+const createGame = (...args: Parameters<typeof createDealtGame>) => {
+  const g = createDealtGame(...args);
+  g.events = [];
+  return g;
+};
 const COUNTS = [2, 3, 4, 5, 6] as const;
 
 const put = (g: GameState, id: number, owner: number | null, troops: number) =>

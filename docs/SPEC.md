@@ -204,6 +204,8 @@ Combat is deterministic: there are no dice. Each attacked territory is resolved 
 8. Missions: completion and rewards (§11).
 9. Expire shields and advance PACT timers. Reveal the next event.
 
+IMPL: the turn's event (§12) is part of the start-of-turn board, so validation in step 1 and every later step use the same event.
+
 ## 9. The CORE campaign — LOCKED
 
 - **Qualify** (checked against the start-of-turn board). The player needs both:
@@ -269,23 +271,36 @@ Combat is deterministic: there are no dice. Each attacked territory is resolved 
 
 Phase 5 simulation must show that every mission can be completed at every player count. In a 2-player game, Diplomat cannot be completed, because Joint Strikes need a third player as the target. It will not be dealt in 2-player games (IMPL, logged).
 
-## 12. Events — LOCKED principles (H-16), pool to be completed
+## 12. Events — LOCKED (H-16, H-21, H-24; pool approved 2026-12-10)
 
-- One public event per turn from turn 2, shown at the start of planning.
-- **No event repeats within a match.** The deck is dealt at match start without replacement.
-- Core Tremor never appears before turn 5.
-- The pool must hold at least 19 events (a 20-turn match uses 19). The 8 below are approved; 11 more are proposed in `docs/EVENT_POOL.md` and await approval (OPEN-5). No event may pause or change the CORE Hold counter (H-21), and CORE effects cannot matter before turn 5 (H-20). Reshuffling is not allowed.
+- One public event per turn from turn 2, shown at the start of planning and lasting that turn only. The next turn's event is revealed with the turn report (§8 step 9).
+- **No event repeats within a match.** The deck is dealt at match start without replacement and never reshuffled: Quick draws 11 events, Standard 15, Extended 19.
+- **Core Tremor and Sealed Bridges are only dealt from turn 5.** Every other event may appear from turn 2.
+- **No event pauses, freezes or otherwise changes the CORE Hold counter** (H-21). The CORE cannot be attacked before turn 5, whatever the event (H-20).
+- Events never add orders, never move troops on their own, and never compromise Home Base protection.
+- The exact effects, balance notes and reasons are in `docs/EVENT_POOL.md`. IMPL details are I-31 to I-36.
 
-| Event             | Effect this turn                                                                             |
-| ----------------- | -------------------------------------------------------------------------------------------- |
-| Bountiful Harvest | Growth doubled: territories +2 up to 3; Home Base +4 up to 6                                 |
-| Iron Walls        | FORTIFY gives +3                                                                             |
-| Blitz             | Battle ties go to the attacker                                                               |
-| Open Roads        | REINFORCE reaches up to 5 steps                                                              |
-| Land Rush         | CONQUER costs no troop; the new territory still starts with 1                                |
-| Rally Call        | The player or players with the fewest territories gain +3 troops on their Home Base, up to 8 |
-| Core Tremor       | An unheld CORE's guardian is 4. A held CORE cannot be fortified.                             |
-| Calm Waters       | No effect                                                                                    |
+| Event             | Effect this turn                                                                                                                                                         | Earliest |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------- |
+| Bountiful Harvest | Growth doubled: territories +2 up to 3; Home Base +4 up to 6; a recovering Home Base **+6 up to 8**, instead of its +3 (Q1); a held CORE +2 up to 3                      | 2        |
+| Iron Walls        | FORTIFY gives +3                                                                                                                                                         | 2        |
+| Blitz             | A tie between the strongest attacking side and the defence goes to the attacker, which moves in with **1 troop** (Q2). A tie between attacking sides is still a standoff | 2        |
+| Open Roads        | REINFORCE reaches up to 5 steps                                                                                                                                          | 2        |
+| Land Rush         | CONQUER costs no troop; the new territory still starts with 1                                                                                                            | 2        |
+| Rally Call        | The player or players with the fewest territories gain +3 troops on their Home Base, up to 8                                                                             | 2        |
+| Core Tremor       | An unheld CORE's guardian is 4. A held CORE cannot be fortified                                                                                                          | 5        |
+| Calm Waters       | No effect                                                                                                                                                                | 2        |
+| Supply Lines      | Every REINFORCE delivers 1 extra troop; the source loses only the chosen amount; the destination is still capped at 8 and any excess is lost                             | 2        |
+| Scorched Earth    | Territories, Gates and a held CORE do not grow; Home Bases grow as usual (recovery included); an unheld guardian still resets to 6                                       | 2        |
+| Mud Season        | ATTACKs can send at most 4 troops from any one territory; attacks on the CORE are exempt                                                                                 | 2        |
+| Frontier Fever    | A successful CONQUER leaves 2 troops instead of 1; it still costs 1                                                                                                      | 2        |
+| Hard Ground       | A defender that holds loses at most 1 troop                                                                                                                              | 2        |
+| War Drums         | Every attacking side gets +1 strength                                                                                                                                    | 2        |
+| Exhaustion        | Every attacking side gets −1 strength (the troops still leave); attacks on the CORE are exempt                                                                           | 2        |
+| Lull              | No ATTACK on ordinary territories; Gates and the CORE can still be attacked; CONQUER, FORTIFY and REINFORCE as usual                                                     | 2        |
+| Swift Currents    | REINFORCE reaches only 1 step                                                                                                                                            | 2        |
+| Sealed Bridges    | No REINFORCE across a Gate–CORE bridge, in either direction; attacks across bridges work as usual                                                                        | 5        |
+| Prosperity        | Territories and Gates grow +1 up to 4 instead of 3; Home Bases and the CORE as usual                                                                                     | 2        |
 
 ## 13. No elimination, recovery and leaving — LOCKED (H-13, H-17)
 

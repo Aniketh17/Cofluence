@@ -10,6 +10,7 @@ import {
   type Order,
   type OrderSlots,
 } from "../src/domain/conquest/orders.ts";
+import { EVENT_IDS } from "../src/domain/conquest/events.ts";
 import { resolveTurn, type JointStrike, type TurnResult } from "../src/domain/conquest/resolve.ts";
 import {
   advance,
@@ -321,7 +322,7 @@ describe("ATTACK and combat", () => {
 
   it("a Joint Strike where only one partner attacks does not combine", () => {
     const { battle } = arena(3, false, [{ seat: 2, send: 3 }], { proposer: 1, partner: 2, target: -1 });
-    expect(battle.sides).toEqual([{ seats: [2], strength: 3, from: battle.sides[0]!.from }]);
+    expect(battle.sides).toEqual([{ seats: [2], strength: 3, sent: 3, from: battle.sides[0]!.from }]);
     expect(battle.captor).toBeNull(); // 3 vs 3: tie
   });
 
@@ -694,6 +695,40 @@ describe("properties (random play on every board)", () => {
                 );
               }
               b = { layout: b.layout, territories: r1.territories, turn: b.turn };
+              invariants(b, active);
+            }
+          },
+        ),
+        { numRuns: 60 },
+      );
+    });
+  }
+});
+
+describe("properties under every event (SPEC §12)", () => {
+  for (const n of COUNTS) {
+    it(`${n}P: with a random event each turn, invariants, determinism and slot-order independence hold`, () => {
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 1, max: 2 ** 31 - 1 }),
+          fc.integer({ min: 1, max: 14 }),
+          (seed, turns) => {
+            let x = seed;
+            const pick = () => (x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 4294967296;
+            const event = () => EVENT_IDS[Math.floor(pick() * EVENT_IDS.length)]!;
+            let b: BoardState = { ...blank(n), event: event() };
+            const active = Array.from({ length: n }, () => true);
+            for (let t = 0; t < turns; t++) {
+              const orders = Array.from({ length: n }, (_, s) => randomOrders(b, s, pick));
+              const r1 = resolveTurn({ board: b, orders, active });
+              expect(resolveTurn({ board: b, orders: orders.map((o) => o.slice()), active })).toEqual(r1);
+              expect(r1.report.dropped).toEqual([]);
+              const reversed = orders.map((o) => o.slice().reverse());
+              if (reversed.every((o, s) => checkOrders(b, s, o).ok))
+                expect(resolveTurn({ board: b, orders: reversed, active }).territories).toEqual(
+                  r1.territories,
+                );
+              b = { layout: b.layout, territories: r1.territories, turn: b.turn, event: event() };
               invariants(b, active);
             }
           },

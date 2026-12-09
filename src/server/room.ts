@@ -26,6 +26,8 @@ import {
   withdrawPact,
   type GameState,
   type Result,
+  currentEvent,
+  nextEvent,
 } from "../domain/conquest/game.ts";
 import {
   PROTOCOL_VERSION,
@@ -698,6 +700,8 @@ export class RoomObject extends DurableObject<Env> {
     return {
       players: g.players,
       orientation: m.orientation ?? 0,
+      event: currentEvent(g),
+      nextEvent: nextEvent(g),
       turn: g.turn,
       totalTurns: g.totalTurns,
       phase: g.phase,

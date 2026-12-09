@@ -16,6 +16,7 @@ import type { JointStrike, TurnReport } from "../domain/conquest/resolve.ts";
 import type { MissionId } from "../domain/conquest/missions.ts";
 import type { PactProposal, PactReport, Truce } from "../domain/conquest/pacts.ts";
 import type { Territory } from "../domain/conquest/targets.ts";
+import type { EventId } from "../domain/conquest/events.ts";
 
 export type PlayerId = string;
 
@@ -73,6 +74,10 @@ export interface MatchView {
   players: number;
   /** Which of the 12 rotations or mirrorings the map is drawn in (H-22; presentation only). */
   orientation: number;
+  /** This turn's public event (SPEC §12), or null. The rest of the deck is never sent. */
+  event: EventId | null;
+  /** Next turn's event, revealed with the turn report (§8 step 9); null until then. */
+  nextEvent: EventId | null;
   turn: number;
   totalTurns: number;
   phase: GamePhase;

@@ -47,6 +47,9 @@ import { jointTargetProblem } from "../../domain/conquest/pacts.ts";
 import { MISSIONS } from "../../domain/conquest/missions.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import { MissionCard, PactPanel } from "./Diplomacy.tsx";
+import { EventCard } from "./EventCard.tsx";
+import { EVENTS, fortifyBonusFor, sideModifierFor } from "../../domain/conquest/events.ts";
+import { FORTIFY_BONUS, fight } from "../../domain/conquest/resolve.ts";
 import type { MatchView, RoomView, SeatView } from "../../shared/view.ts";
 import { HexMap, type MapArrow, type MapPin } from "../map/HexMap.tsx";
 import { Avatar } from "../components/Avatar.tsx";
@@ -93,8 +96,8 @@ export function HexGame({
   const m = view.match!;
   const layout = useMemo(() => orientLayout(getLayout(m.players), m.orientation), [m.players, m.orientation]);
   const board: BoardState = useMemo(
-    () => ({ layout, territories: m.territories, turn: m.turn }),
-    [layout, m.territories, m.turn],
+    () => ({ layout, territories: m.territories, turn: m.turn, event: m.event }),
+    [layout, m.territories, m.turn, m.event],
   );
   const seats = useMemo(
     () => m.seats.map((s) => ({ ...seatStyle(s), faded: s.status === "departed" })),
@@ -545,6 +548,7 @@ export function HexGame({
         </section>
 
         <aside className="play-side">
+          <EventCard m={m} />
           {resolving ? (
             <TurnReportPanel m={m} layout={layout} />
           ) : (
@@ -742,15 +746,20 @@ function Preview({
     case "fortify":
       body = (
         <p>
-          <b>Fortify {name(order.at)}</b>: +2 defence this turn.
+          <b>Fortify {name(order.at)}</b>: +{fortifyBonusFor(m.event, FORTIFY_BONUS)} defence this turn.
         </p>
       );
       break;
     case "conquer":
       body = (
         <p>
-          <b>Conquer {name(order.to)}</b>: 1 troop moves in from {name(order.from)}. If someone else conquers
-          it at the same time, both are turned back.
+          <b>Conquer {name(order.to)}</b>:{" "}
+          {m.event === "landRush"
+            ? `it costs no troop this turn (${EVENTS.landRush.name}); 1 troop appears there.`
+            : m.event === "frontierFever"
+              ? `1 troop leaves ${name(order.from)} and 2 stand there (${EVENTS.frontierFever.name}).`
+              : `1 troop moves in from ${name(order.from)}.`}{" "}
+          If someone else conquers it at the same time, both are turned back.
         </p>
       );
       break;
@@ -764,7 +773,7 @@ function Preview({
       break;
     case "attack": {
       const t = m.territories[order.to]!;
-      const o = battleOutlook(order.count, t.troops);
+      const o = battleOutlook(order.count, t.troops, m.event, order.to === layout.coreId);
       const guardian = order.to === layout.coreId && t.owner === null;
       body = (
         <>
@@ -851,6 +860,11 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
   return (
     <section className="card report">
       <h3>Turn {m.turn} results</h3>
+      {r.event && (
+        <p className="report-event">
+          Event: <b>{EVENTS[r.event].name}</b>
+        </p>
+      )}
       {m.pendingEnd === "core" && m.core.holder !== null && (
         <p className="report-win" role="status">
           <Crown size={18} /> {m.seats[m.core.holder]?.name} held the CORE for 3 turns and wins the match!
@@ -902,8 +916,14 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
           )}
           {r.recovery.length > 0 && (
             <li>
-              <Sprout size={14} /> Recovery growth (+3 on the Home Base):{" "}
+              <Sprout size={14} /> Recovery growth (+{r.event === "harvest" ? 6 : 3} on the Home Base):{" "}
               {r.recovery.map((s) => m.seats[s]?.name).join(", ")}.
+            </li>
+          )}
+          {r.rally.length > 0 && (
+            <li>
+              <Sprout size={14} /> {EVENTS.rallyCall.name}:{" "}
+              {r.rally.map((x) => `${m.seats[x.seat]?.name} +${x.gain}`).join(", ")} on the Home Base.
             </li>
           )}
           {m.lastPacts?.joint.map((j, i) => (
@@ -1027,7 +1047,16 @@ function Roster({
 }
 
 /** Public CORE tracker (SPEC §9): every player's progress to qualification, and the holder's Hold. */
+/** The fewest troops a lone attack must send to take an unheld CORE with this guardian and event. */
+function guardianNeed(guardian: number, event: MatchView["event"]): number {
+  for (let send = 1; send <= 8; send++)
+    if (fight(Math.max(0, send + sideModifierFor(event, true)), 0, guardian, 0, event).captured) return send;
+  return 9;
+}
+
 function CoreTracker({ m, board, you }: { m: MatchView; board: BoardState; you: number | null }) {
+  const guardian = m.territories[board.layout.coreId]!.troops;
+  const needed = guardianNeed(guardian, m.event);
   const holder = m.core.holder;
   return (
     <section className="card core-card">
@@ -1045,7 +1074,8 @@ function CoreTracker({ m, board, you }: { m: MatchView; board: BoardState; you: 
         </p>
       ) : (
         <p className="muted tiny">
-          Unheld. Its guardian has 6 troops, so an assault needs at least 7.
+          Unheld. Its guardian has {guardian} troops, so an assault needs at least {needed}
+          {m.event && guardianNeed(6, null) !== needed ? ` this turn (${EVENTS[m.event].name})` : ""}.
           {m.turn < CORE_OPENS_TURN && (
             <>
               {" "}

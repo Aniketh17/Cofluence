@@ -2,7 +2,8 @@
 import { COLORS } from "../../domain/constants.ts";
 import type { BoardLayout } from "../../domain/hex/layout.ts";
 import type { Order } from "../../domain/conquest/orders.ts";
-import { FORTIFY_BONUS, type BattleReport } from "../../domain/conquest/resolve.ts";
+import { FORTIFY_BONUS, fight, type BattleReport } from "../../domain/conquest/resolve.ts";
+import { fortifyBonusFor, sideModifierFor, type EventId } from "../../domain/conquest/events.ts";
 import type { SeatView } from "../../shared/view.ts";
 import type { SeatStyle } from "../map/HexMap.tsx";
 import { FACILITY_NAMES } from "../map/TileArt.tsx";
@@ -52,15 +53,26 @@ export function describeOrder(o: Order, layout: BoardLayout, seats: readonly { n
   }
 }
 
-/** What happens if this force hits this garrison, with and without a shield. */
-export function battleOutlook(send: number, garrison: number): { open: string; shielded: string } {
-  const line = (def: number, bonus: number) =>
-    send > def
-      ? `captured, ${send - def} move in`
-      : `repelled, they keep ${Math.max(1, garrison - Math.max(0, send - bonus))}`;
+/**
+ * What happens if this force hits this garrison alone, with and without a shield, under this turn's
+ * event. Uses the engine's own battle function.
+ */
+export function battleOutlook(
+  send: number,
+  garrison: number,
+  event: EventId | null = null,
+  atCore = false,
+): { open: string; shielded: string } {
+  const strength = Math.max(0, send + sideModifierFor(event, atCore));
+  const shield = fortifyBonusFor(event, FORTIFY_BONUS);
+  const vs = strength === send ? `${send}` : `${send} (strength ${strength})`;
+  const line = (bonus: number) => {
+    const r = fight(strength, 0, garrison, bonus, event);
+    return r.captured ? `captured, ${r.after} move in` : `repelled, they keep ${r.after}`;
+  };
   return {
-    open: `${send} vs ${garrison}: ${line(garrison, 0)}`,
-    shielded: `${send} vs ${garrison + FORTIFY_BONUS}: ${line(garrison + FORTIFY_BONUS, FORTIFY_BONUS)}`,
+    open: `${vs} vs ${garrison}: ${line(0)}`,
+    shielded: `${vs} vs ${garrison + shield}: ${line(shield)}`,
   };
 }
 
@@ -74,7 +86,7 @@ export function describeBattle(
   const def =
     b.defender === null
       ? `guardian ${b.garrison}`
-      : `${seats[b.defender]?.name ?? "?"} ${b.garrison}${b.fortified ? "+2" : ""}`;
+      : `${seats[b.defender]?.name ?? "?"} ${b.garrison}${b.fortified ? `+${b.defence - b.garrison}` : ""}`;
   const place = tileName(layout, b.target, seats);
   if (b.captor !== null)
     return `${seats[b.captor]?.name} captured ${place} (${sides} vs ${def}), ${b.after} moved in.`;

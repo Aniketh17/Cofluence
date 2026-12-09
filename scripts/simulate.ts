@@ -13,11 +13,13 @@
  */
 import { writeFileSync } from "node:fs";
 import { getLayout, type BoardLayout } from "../src/domain/hex/layout.ts";
+import { EVENTS, EVENT_IDS, type EventId } from "../src/domain/conquest/events.ts";
 import { walkDistances } from "../src/domain/hex/fairness.ts";
 import { checkOrders, maxCount, type Order, type OrderSlots } from "../src/domain/conquest/orders.ts";
 import { MISSION_IDS, MISSIONS, missionComplete, type MissionId } from "../src/domain/conquest/missions.ts";
 import {
   answerPact,
+  boardOf,
   createGame,
   proposePact,
   resolveNow,
@@ -135,6 +137,29 @@ interface Stats {
 }
 
 /**
+ * OPEN-7 evidence only: how often each condition of the revised mission proposal
+ * (docs/MISSION_PROPOSAL.md) would have been met. Nothing here changes a mission in the game.
+ */
+const PROPOSED = [
+  "Pathfinder 7",
+  "Heartland 10",
+  "Vanguard",
+  "Raider 1",
+  "Bulwark 1",
+  "Bulwark 1 (3+ sent)",
+  "Diplomat 1",
+  "Avenger (A)",
+  "Breaker (A)",
+] as const;
+const proposedAgg: Record<number, { seats: number; met: Record<string, number> }> = {};
+
+/** Per-event evidence (SPEC §12), all player counts and lengths together. */
+const eventAgg: Record<
+  string,
+  { turns: number; battles: number; captures: number; core: number; smallHome: number }
+> = {};
+
+/**
  * Scripted Joint Strike (test-only): a raider or campaigner that borders a third player's territory
  * which another player also borders proposes it; the partner accepts; both attack it in slot 1.
  */
@@ -142,7 +167,7 @@ function scriptJoint(g: GameState, layout: BoardLayout, pol: Policy[], rnd: () =
   const n = g.players;
   if (n < 3) return new Map<number, Order>();
   const forced = new Map<number, Order>();
-  const board: BoardState = { layout, territories: g.territories, turn: g.turn };
+  const board: BoardState = boardOf(g);
   const strongest = (seat: number, target: number) => {
     let best: { from: number; max: number } | null = null;
     for (const from of layout.adjacency[target]!) {
@@ -183,14 +208,19 @@ function scriptJoint(g: GameState, layout: BoardLayout, pol: Policy[], rnd: () =
 
 function playMatch(n: number, turns: number, seed: number, st: Stats) {
   const rnd = mulberry(seed);
-  const g: GameState = createGame(n, turns, 0, 1);
+  // A separate stream deals the missions and the event deck, so each match gets its own.
+  const g: GameState = createGame(n, turns, 0, 1, mulberry(seed * 7919 + 17));
   const layout = getLayout(n);
   const pol: Policy[] = Array.from({ length: n }, () => POLICIES[Math.floor(rnd() * POLICIES.length)]!);
   const dip = new Array<boolean>(n).fill(false);
   const back = new Array<boolean>(n).fill(false);
   let now = 0;
+  // OPEN-7 evidence: the extra conditions the revised proposal would count.
+  const challenger = new Array<boolean>(n).fill(false);
+  const breakerAlt = new Array<boolean>(n).fill(false);
+  const bigRepels = new Array<number>(n).fill(0);
   while (g.phase !== "ended") {
-    const board: BoardState = { layout, territories: g.territories, turn: g.turn };
+    const board: BoardState = boardOf(g);
     const forced = scriptJoint(g, layout, pol, rnd, st);
     for (let s = 0; s < n; s++) {
       const chosen: OrderSlots = [null, null, null];
@@ -216,6 +246,24 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
     const before = g.territories.map((t) => ({ ...t }));
     resolveNow(g, now);
     st.recoveryTurns += g.lastReport!.recovery.length;
+    {
+      const startBoard: BoardState = { layout, territories: before, turn: g.turn };
+      for (const b of g.lastReport!.battles) {
+        if (b.captor !== null && b.defender !== null && b.defender !== b.captor) {
+          if (territoryCount(startBoard, b.defender) > territoryCount(startBoard, b.captor))
+            challenger[b.captor] = true;
+          if (b.fortified || b.garrison >= 4) breakerAlt[b.captor] = true;
+        }
+        if (b.captor === null && b.defender !== null && Math.max(...b.sides.map((x) => x.sent)) >= 3)
+          bigRepels[b.defender]!++;
+      }
+    }
+    const ev = g.lastReport!.event ?? "none";
+    const ea = (eventAgg[ev] ??= { turns: 0, battles: 0, captures: 0, core: 0, smallHome: 0 });
+    ea.turns++;
+    ea.battles += g.lastReport!.battles.length;
+    ea.captures += g.lastReport!.battles.filter((b) => b.captor !== null).length;
+    ea.core += g.lastReport!.battles.filter((b) => b.target === layout.coreId && b.captor !== null).length;
     st.jointWon += g.lastPacts!.joint.filter((j) => j.outcome === "captured").length;
     for (let s = 0; s < n; s++) {
       const cnt = territoryCount({ layout, territories: g.territories, turn: g.turn }, s);
@@ -225,10 +273,10 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
         const h = layout.homes[s]!;
         // the one-off +3 mission reward is not growth
         const reward = g.lastMissionDone.includes(s) ? 3 : 0;
-        st.maxSmallGrowth = Math.max(
-          st.maxSmallGrowth,
-          g.territories[h]!.troops - before[h]!.troops - reward,
-        );
+        const gain = g.territories[h]!.troops - before[h]!.troops - reward;
+        ea.smallHome = Math.max(ea.smallHome, gain);
+        // H-17's limit (≤ 3) is for ordinary turns: Bountiful Harvest (+6, Q1) and Rally Call add to it.
+        if (ev !== "harvest" && ev !== "rallyCall") st.maxSmallGrowth = Math.max(st.maxSmallGrowth, gain);
       }
     }
     now += 1;
@@ -243,6 +291,24 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
     st.policyWins[pol[w]!] += 1 / g.winners.length;
   }
   for (const p of pol) st.policySeats[p]++;
+  const pa = (proposedAgg[n] ??= { seats: 0, met: {} });
+  g.missions.forEach((m, seat) => {
+    if (g.departed[seat]) return;
+    const x = m.stats;
+    const met: Record<(typeof PROPOSED)[number], boolean> = {
+      "Pathfinder 7": x.conquered >= 7,
+      "Heartland 10": x.heartland >= 10,
+      Vanguard: x.qualified,
+      "Raider 1": x.captured >= 1,
+      "Bulwark 1": x.repelled >= 1,
+      "Bulwark 1 (3+ sent)": bigRepels[seat]! >= 1,
+      "Diplomat 1": x.jointWins >= 1,
+      "Avenger (A)": x.recaptured >= 1 || challenger[seat]!,
+      "Breaker (A)": x.fortifiedWins >= 1 || breakerAlt[seat]!,
+    };
+    pa.seats++;
+    for (const k of PROPOSED) if (met[k]) pa.met[k] = (pa.met[k] ?? 0) + 1;
+  });
   g.missions.forEach((m, seat) => {
     if (g.departed[seat]) return;
     st.seatsEnded++;
@@ -322,7 +388,7 @@ Generated by \`npm run simulate\` (\`scripts/simulate.ts\`) on ${new Date().toIS
 
 ## Results
 
-Columns: players, turns, matches, share of matches won at the CORE, earliest and median CORE-win turn, win share by seat (seat order), win rate by policy (wins ÷ seats played), turns where a player had **no legal order at all** (must be 0), players who dropped to 3 or fewer territories after turn 3 and later got back to 4+ (recovered / dipped), and the largest Home Base gain seen for a player on 3 or fewer territories (must be ≤ 3).
+Columns: players, turns, matches, share of matches won at the CORE, earliest and median CORE-win turn, win share by seat (seat order), win rate by policy (wins ÷ seats played), turns where a player had **no legal order at all** (must be 0), players who dropped to 3 or fewer territories after turn 3 and later got back to 4+ (recovered / dipped), and the largest Home Base gain seen for a player on 3 or fewer territories on turns without Bountiful Harvest or Rally Call (must be ≤ 3; those two events are listed below).
 
 | P | Turns | Matches | CORE wins | Earliest | Median | Seat win share | Policy win rate | No legal order | Recovered / dipped | Max small-player Home gain |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -340,6 +406,34 @@ ${COUNTS.map((n) => {
     n === 2 && id === "diplomat" ? "not dealt" : `${((100 * (a.met[id] ?? 0)) / a.seats).toFixed(0)}%`;
   return `| ${n} | ${a.seats} | ${MISSION_IDS.map(cell).join(" | ")} | ${a.tried} / ${a.won} |`;
 }).join("\n")}
+
+## Proposed mission conditions (OPEN-7, evidence only)
+
+The same matches, counted against the revised conditions in \`docs/MISSION_PROPOSAL.md\`. **Not implemented**: the game still uses the approved missions above. "Avenger (A)": recapture a territory an opponent took from you, or capture a territory from a player who owned more territories than you at the start of that turn. "Breaker (A)": win an attack on a fortified territory, or capture an opponent's territory that held at least 4 troops when the battle began (CORE excluded). "Bulwark 1 (3+ sent)": the exploit-guarded variant, an attack with at least 3 troops sent. Scripted policies trade land far less than people do, so the aggressive rows are understated; this is not human-game evidence.
+
+| P | Seats | ${PROPOSED.join(" | ")} |
+| --- | --- | ${PROPOSED.map(() => "---").join(" | ")} |
+${COUNTS.map((n) => {
+  const a = proposedAgg[n]!;
+  const cell = (k: string) =>
+    n === 2 && k.startsWith("Diplomat") ? "not dealt" : `${((100 * (a.met[k] ?? 0)) / a.seats).toFixed(0)}%`;
+  return `| ${n} | ${a.seats} | ${PROPOSED.map(cell).join(" | ")} |`;
+}).join("\n")}
+
+## Events (SPEC §12)
+
+Every match deals its own event deck (one event per turn from turn 2, no repeats; Core Tremor and Sealed Bridges from turn 5). Per event, all player counts and lengths together: turns played under it, battles and captures per turn, CORE captures, and the largest Home Base gain of a player on 3 or fewer territories that turn (mission rewards excluded). "none" is turn 1. The scripted policies do not adapt to the event beyond what the rules refuse, so these figures show what each event does to the same play, not how people will use it.
+
+| Event | Turns | Battles / turn | Captures / turn | CORE captures | Max small-player Home gain |
+| --- | --- | --- | --- | --- | --- |
+${["none", ...EVENT_IDS]
+  .filter((id) => eventAgg[id])
+  .map((id) => {
+    const a = eventAgg[id]!;
+    const name = id === "none" ? "none (turn 1)" : EVENTS[id as EventId].name;
+    return `| ${name} | ${a.turns} | ${(a.battles / a.turns).toFixed(2)} | ${(a.captures / a.turns).toFixed(2)} | ${a.core} | ${a.smallHome} |`;
+  })
+  .join("\n")}
 
 ## Summary
 

@@ -599,3 +599,48 @@
 .tag-traitor {
   color: var(--danger);
 }
+
+/* ── public event (SPEC §12) ───────────────────────────────────────────────────────────── */
+.event {
+  border: 2px solid var(--sky-300);
+  background: linear-gradient(160deg, var(--sky-50), #fff);
+}
+.event--next {
+  border-style: dashed;
+}
+.event--quiet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--sky-200);
+  color: var(--sky-700);
+}
+.event--quiet p {
+  margin: 0;
+}
+.event-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sky-700);
+}
+.event-when {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.event-name {
+  margin: 4px 0 2px;
+  font-size: 1.05rem;
+}
+.event-text {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--ink-800);
+}
+.report-event {
+  margin: 0 0 6px;
+  color: var(--sky-700);
+  font-size: 0.86rem;
+}

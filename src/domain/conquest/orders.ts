@@ -21,6 +21,7 @@ import {
   validTargets,
   type BoardState,
 } from "./targets.ts";
+import { EVENTS, attackLimitFor, conquerCostFor, reinforceRangeFor } from "./events.ts";
 
 export const ORDER_SLOTS = 3;
 
@@ -53,6 +54,8 @@ export function checkSingle(board: BoardState, seat: number, order: Order): stri
       if (!owns(order.at)) return "You can only fortify your own territory.";
       if (layout.tiles[order.at]!.kind === "home")
         return "Home Bases can't be attacked, so they can't be fortified.";
+      if (board.event === "coreTremor" && order.at === layout.coreId)
+        return `${EVENTS.coreTremor.name}: a held CORE can't be fortified this turn.`;
       return null;
     }
     case "conquer": {
@@ -80,14 +83,20 @@ export function checkSingle(board: BoardState, seat: number, order: Order): stri
       }
       if (owner === null) return "That territory is neutral: use CONQUER.";
       if (owner === seat) return "You already own that territory.";
+      if (board.event === "lull" && tile.kind === "land")
+        return `${EVENTS.lull.name}: only Gates and the CORE can be attacked this turn.`;
       return null;
     }
     case "reinforce": {
       if (!isCount(order.count)) return "Choose how many troops to move.";
       if (!owns(order.from)) return "REINFORCE must start from your own territory.";
       if (order.from === order.to) return "Pick a different destination.";
-      if (!validTargets(board, seat, "reinforce", order.from).includes(order.to))
-        return "Troops can only move up to 3 steps through your own territory, to a territory below 8 troops.";
+      if (!validTargets(board, seat, "reinforce", order.from).includes(order.to)) {
+        const range = reinforceRangeFor(board.event, 3);
+        const steps = range === 1 ? "1 step" : `${range} steps`;
+        const bridges = board.event === "sealedBridges" ? ", not across a bridge" : "";
+        return `Troops can only move up to ${steps} through your own territory${bridges}, to a territory below 8 troops.`;
+      }
       return null;
     }
   }
@@ -97,6 +106,8 @@ interface Flow {
   rIn: number;
   rOut: number;
   aOut: number;
+  /** ATTACK troops sent to anything but the CORE (Mud Season's limit). */
+  mud: number;
 }
 
 /** Validates a whole slot set: each order alone, then duplicates, then troop accounting. */
@@ -105,11 +116,13 @@ export function checkOrders(board: BoardState, seat: number, slots: OrderSlots):
   const flows = new Map<number, Flow>();
   const flow = (id: number) => {
     let f = flows.get(id);
-    if (!f) flows.set(id, (f = { rIn: 0, rOut: 0, aOut: 0 }));
+    if (!f) flows.set(id, (f = { rIn: 0, rOut: 0, aOut: 0, mud: 0 }));
     return f;
   };
   const fortified = new Set<number>();
   const conquered = new Set<number>();
+  const conquerCost = conquerCostFor(board.event);
+  const mudLimit = attackLimitFor(board.event);
 
   for (let i = 0; i < slots.length; i++) {
     const o = slots[i];
@@ -126,10 +139,11 @@ export function checkOrders(board: BoardState, seat: number, slots: OrderSlots):
         if (conquered.has(o.to))
           return { ok: false, slot: i, reason: "You already have a CONQUER order on that territory." };
         conquered.add(o.to);
-        flow(o.from).aOut += 1;
+        flow(o.from).aOut += conquerCost;
         break;
       case "attack":
         flow(o.from).aOut += o.count;
+        if (o.to !== board.layout.coreId) flow(o.from).mud += o.count;
         break;
       case "reinforce":
         flow(o.from).rOut += o.count;
@@ -147,6 +161,12 @@ export function checkOrders(board: BoardState, seat: number, slots: OrderSlots):
         };
       if (f.rOut + f.aOut > troops + f.rIn - 1)
         return { ok: false, slot: i, reason: `Not enough troops on #${id}: one must always stay behind.` };
+      if (mudLimit !== null && f.mud > mudLimit)
+        return {
+          ok: false,
+          slot: i,
+          reason: `${EVENTS.mudSeason.name}: at most ${mudLimit} troops can attack from #${id} this turn (CORE attacks are exempt).`,
+        };
       if (troops - f.rOut + f.rIn > MAX_TROOPS)
         return { ok: false, slot: i, reason: `#${id} would hold more than ${MAX_TROOPS} troops.` };
     }
@@ -188,7 +208,7 @@ export function sourceBudget(
       if (o.from === from) rOut += o.count;
       if (o.to === from) rIn += o.count;
     } else if (o.kind === "attack" && o.from === from) aOut += o.count;
-    else if (o.kind === "conquer" && o.from === from) aOut += 1;
+    else if (o.kind === "conquer" && o.from === from) aOut += conquerCostFor(board.event);
   });
   const troops = board.territories[from]!.troops;
   const freeToAttack = Math.max(0, troops + rIn - 1 - rOut - aOut);

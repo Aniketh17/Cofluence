@@ -15,6 +15,7 @@ import {
 import { Modal, Btn } from "../components/ui.tsx";
 import { getLayout } from "../../domain/hex/layout.ts";
 import { createGame } from "../../domain/conquest/game.ts";
+import { EVENTS, EVENT_IDS } from "../../domain/conquest/events.ts";
 import { HexMap } from "../map/HexMap.tsx";
 import { seatStyle } from "../play/describe.ts";
 
@@ -54,7 +55,7 @@ const SLIDES = [
   },
   {
     title: "Missions and PACTs",
-    body: "At the start you pick one of two secret missions: complete it for +3 Influence and +3 troops. During planning you can propose PACTs: a Joint Strike combines two players' attacks on a third player's territory, and a Truce promises two turns of peace. Breaking a Truce is a public Betrayal.",
+    body: "At the start you pick one of two secret missions: complete it for +3 Influence and +3 troops. During planning you can propose PACTs: a Joint Strike combines two players' attacks on a third player's territory, and a Truce promises two turns of peace. Breaking a Truce is a public Betrayal. From turn 2, a public event changes one rule each turn.",
     art: "pacts",
   },
 ];
@@ -214,6 +215,10 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             <b>Resolution:</b> everyone's orders are checked against the board as it stood at the start of the
             turn, then resolve together: fortifications, reinforcements, battles, conquests, then growth.
           </li>
+          <li>
+            <b>Event:</b> from turn 2, each turn's public event can change these numbers for that turn (see
+            Events below).
+          </li>
         </ol>
       </section>
       <section>
@@ -299,6 +304,27 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             moves troops.
           </li>
         </ul>
+      </section>
+      <section>
+        <h3>Events</h3>
+        <ul>
+          <li>
+            From turn 2, every turn has one public <b>event</b>, shown at the start of planning and lasting
+            that turn only. The next one is revealed with the turn results. No event repeats in a match.
+          </li>
+          <li>
+            Events never add orders, move troops on their own, touch Home Bases' protection or change the
+            CORE's Hold count. Core Tremor and Sealed Bridges only appear from turn 5.
+          </li>
+        </ul>
+        <dl className="rules-events">
+          {EVENT_IDS.map((id) => (
+            <div key={id}>
+              <dt>{EVENTS[id].name}</dt>
+              <dd>{EVENTS[id].text}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
       <section>
         <h3>Winning</h3>

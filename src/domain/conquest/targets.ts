@@ -4,6 +4,7 @@
  * orders, so the highlights a player sees and what the server accepts can never disagree.
  */
 import type { BoardLayout } from "../hex/layout.ts";
+import { conquerCostFor, reinforceRangeFor, type EventId } from "./events.ts";
 
 export const CORE_QUALIFY_TERRITORIES = 9;
 export const MAX_TROOPS = 8;
@@ -24,6 +25,8 @@ export interface BoardState {
   territories: readonly Territory[];
   /** The match turn being planned. CORE attacks open on CORE_OPENS_TURN. */
   turn: number;
+  /** This turn's public event (SPEC §12), if any. Validation and resolution both read it. */
+  event?: EventId | null;
 }
 
 /** Whether the CORE can be attacked on this board's turn (OPEN-6). */
@@ -78,6 +81,16 @@ export function qualification(s: BoardState, seat: number): Qualification {
   };
 }
 
+/** Own territories next to `target` that can pay for a CONQUER (any own neighbour under Land Rush). */
+export function conquerSources(s: BoardState, seat: number, target: number): number[] {
+  const cost = conquerCostFor(s.event);
+  return s.layout.adjacency[target]!.filter((n) => owns(s, seat, n) && available(s.territories[n]!) >= cost);
+}
+
+/** Whether a REINFORCE step crosses a bridge (every edge touching the CORE is a bridge). */
+export const isBridge = (s: BoardState, a: number, b: number): boolean =>
+  a === s.layout.coreId || b === s.layout.coreId;
+
 /** Own territories next to `target` that still have troops to send. */
 export function sourcesFor(s: BoardState, seat: number, target: number): number[] {
   return s.layout.adjacency[target]!.filter((n) => owns(s, seat, n) && available(s.territories[n]!) > 0);
@@ -97,13 +110,14 @@ export function validTargets(s: BoardState, seat: number, command: Command, from
           id !== layout.coreId &&
           s.territories[id]!.owner === null &&
           layout.tiles[id]!.kind !== "home" &&
-          sourcesFor(s, seat, id).length > 0,
+          conquerSources(s, seat, id).length > 0,
       );
     case "attack": {
       const qualified = qualification(s, seat).qualified;
       return ids.filter((id) => {
         const t = s.territories[id]!;
         if (layout.tiles[id]!.kind === "home") return false; // Home Bases can never be attacked
+        if (s.event === "lull" && layout.tiles[id]!.kind === "land") return false; // Lull: Gates and the CORE only
         if (id === layout.coreId) {
           if (!coreOpen(s) || !qualified || t.owner === seat) return false;
           // The CORE is reached only across a bridge from a Gate the attacker owns.
@@ -114,21 +128,29 @@ export function validTargets(s: BoardState, seat: number, command: Command, from
     }
     case "fortify":
       // Home Bases cannot be attacked, so fortifying one would waste an order: not offered.
-      return ids.filter((id) => owns(s, seat, id) && layout.tiles[id]!.kind !== "home");
+      // Core Tremor: a held CORE cannot be fortified.
+      return ids.filter(
+        (id) =>
+          owns(s, seat, id) &&
+          layout.tiles[id]!.kind !== "home" &&
+          !(s.event === "coreTremor" && id === layout.coreId),
+      );
     case "reinforce": {
       if (from === undefined) {
         return ids.filter((id) => owns(s, seat, id) && available(s.territories[id]!) > 0);
       }
       if (!owns(s, seat, from)) return [];
-      // Walk through own territory (bridges included) up to the range limit.
+      // Walk through own territory (bridges included, unless sealed) up to the range limit.
+      const range = reinforceRangeFor(s.event, REINFORCE_RANGE);
+      const sealed = s.event === "sealedBridges";
       const dist = new Map<number, number>([[from, 0]]);
       const queue = [from];
       for (let i = 0; i < queue.length; i++) {
         const cur = queue[i]!;
         const d = dist.get(cur)!;
-        if (d === REINFORCE_RANGE) continue;
+        if (d === range) continue;
         for (const n of layout.adjacency[cur]!) {
-          if (dist.has(n) || !owns(s, seat, n)) continue;
+          if (dist.has(n) || !owns(s, seat, n) || (sealed && isBridge(s, cur, n))) continue;
           dist.set(n, d + 1);
           queue.push(n);
         }

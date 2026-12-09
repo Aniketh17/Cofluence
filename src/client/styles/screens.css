@@ -1002,3 +1002,26 @@
   color: #1e8a3c;
   font-weight: 700;
 }
+
+.rules-events {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+}
+.rules-events div {
+  display: grid;
+  grid-template-columns: minmax(8.5em, auto) 1fr;
+  gap: 8px;
+}
+.rules-events dt {
+  font-weight: 800;
+}
+.rules-events dd {
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .rules-events div {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
