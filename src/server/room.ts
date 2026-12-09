@@ -3,9 +3,10 @@ import {
   COLOR_IDS,
   EMBLEM_IDS,
   GRACE_MS,
+  MATCH_CONFIGS,
   MAX_PLAYERS,
   MIN_PLAYERS,
-  PHASE_MS,
+  REMATCH_MS,
   ROOM_IDLE_EXPIRY_MS,
   type ColorId,
   type EmblemId,
@@ -13,20 +14,15 @@ import {
 } from "../domain/constants.ts";
 import {
   advance,
-  cancelPact,
-  chooseObjective,
-  computeResults,
-  createMatch,
-  departPlayer,
-  maybeEarlyAdvance,
-  proposePact,
-  respondPact,
-  setAction,
-  setLock,
+  createGame,
+  depart,
+  maybeResolveEarly,
+  setLocked,
+  setOrder,
+  standings,
+  type GameState,
   type Result,
-} from "../domain/match.ts";
-import { progressText } from "../domain/objectives.ts";
-import type { MatchResults, MatchState, PlayerId } from "../domain/types.ts";
+} from "../domain/conquest/game.ts";
 import {
   PROTOCOL_VERSION,
   parseClientMessage,
@@ -35,7 +31,14 @@ import {
   type RoomInfo,
   type ServerMessage,
 } from "../shared/protocol.ts";
-import type { MatchView, RoomView } from "../shared/view.ts";
+import type { MatchResults, MatchView, PlayerId, RoomView } from "../shared/view.ts";
+
+/** A running match: the pure game state plus which player sits in which seat. */
+interface RoomMatch {
+  game: GameState;
+  /** seatIds[seat] = player id. Seats are shuffled at start; the board layout is fixed per count. */
+  seatIds: PlayerId[];
+}
 import { registryStub, type Env } from "./env.ts";
 
 interface Member {
@@ -52,7 +55,7 @@ interface Member {
 }
 
 interface RoomState {
-  v: 1;
+  v: 2;
   code: string;
   createdAt: number;
   lastActivity: number;
@@ -61,7 +64,7 @@ interface RoomState {
   members: Member[];
   config: MatchConfig;
   stage: "lobby" | "match" | "results";
-  match: MatchState | null;
+  match: RoomMatch | null;
   rematch: { endsAt: number; votes: Record<PlayerId, boolean> } | null;
 }
 
@@ -109,7 +112,9 @@ export class RoomObject extends DurableObject<Env> {
   private load() {
     this.ensureTable();
     const row = this.ctx.storage.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = 'room'").toArray()[0];
-    this.state = row ? (JSON.parse(row.v) as RoomState) : null;
+    const parsed = row ? (JSON.parse(row.v) as RoomState) : null;
+    // A room stored by the old nine-node build can't be resumed by this one.
+    this.state = parsed && parsed.v === 2 ? parsed : null;
   }
   private save() {
     if (!this.state) return;
@@ -125,7 +130,7 @@ export class RoomObject extends DurableObject<Env> {
     if (this.state) return false;
     const now = Date.now();
     this.state = {
-      v: 1,
+      v: 2,
       code,
       createdAt: now,
       lastActivity: now,
@@ -181,7 +186,7 @@ export class RoomObject extends DurableObject<Env> {
       };
     const live = s.members.filter((m) => !m.departed);
     if (live.length >= MAX_PLAYERS)
-      return { ok: false, error: "ROOM_FULL", message: "That room is full (8 players)." };
+      return { ok: false, error: "ROOM_FULL", message: `That room is full (${MAX_PLAYERS} players).` };
     if (live.some((m) => m.name.toLowerCase() === input.name.toLowerCase()))
       return { ok: false, error: "NAME_TAKEN", message: "Someone in this room already has that name." };
     const color = live.some((m) => m.color === input.color)
@@ -254,7 +259,7 @@ export class RoomObject extends DurableObject<Env> {
     if (this.socketsFor(m.id, ws).length > 0) return;
     // APPROVED: two-minute reconnection grace; the seat stays reserved meanwhile.
     m.graceUntil = Date.now() + GRACE_MS;
-    if (s.match) maybeEarlyAdvance(s.match, Date.now(), this.connectedIds());
+    this.resolveIfAllLocked(Date.now());
     this.save();
     this.broadcast();
     await this.schedule();
@@ -339,24 +344,22 @@ export class RoomObject extends DurableObject<Env> {
       case "start":
         r = this.startMatch(pid, now);
         break;
-      case "objective":
-        r = s.match ? chooseObjective(s.match, pid, msg.objective) : { ok: false, error: "No match." };
+      case "order": {
+        const seat = this.seatOf(pid);
+        r =
+          s.match && seat >= 0
+            ? setOrder(s.match.game, seat, msg.slot, msg.order)
+            : { ok: false, error: "No match." };
         break;
-      case "pact.propose":
-        r = s.match ? proposePact(s.match, pid, msg.to, msg.node) : { ok: false, error: "No match." };
+      }
+      case "lock": {
+        const seat = this.seatOf(pid);
+        r =
+          s.match && seat >= 0
+            ? setLocked(s.match.game, seat, msg.locked)
+            : { ok: false, error: "No match." };
         break;
-      case "pact.respond":
-        r = s.match ? respondPact(s.match, pid, msg.id, msg.accept) : { ok: false, error: "No match." };
-        break;
-      case "pact.cancel":
-        r = s.match ? cancelPact(s.match, pid, msg.id) : { ok: false, error: "No match." };
-        break;
-      case "action":
-        r = s.match ? setAction(s.match, pid, msg.action) : { ok: false, error: "No match." };
-        break;
-      case "lock":
-        r = s.match ? setLock(s.match, pid, msg.locked) : { ok: false, error: "No match." };
-        break;
+      }
       case "quick": {
         const last = this.quickAt.get(pid) ?? 0;
         if (now - last < 1500) return;
@@ -376,7 +379,7 @@ export class RoomObject extends DurableObject<Env> {
         return;
     }
     if (!r.ok) this.send(ws, { v: PROTOCOL_VERSION, t: "error", message: r.error });
-    if (s.match) maybeEarlyAdvance(s.match, now, this.connectedIds());
+    this.resolveIfAllLocked(now);
     await this.tick(now);
   }
 
@@ -393,15 +396,16 @@ export class RoomObject extends DurableObject<Env> {
     // D-06: every player except the host must be Ready.
     if (live.some((m) => m.id !== s.hostId && !m.ready))
       return { ok: false, error: "Everyone needs to be Ready." };
-    const seed = crypto.getRandomValues(new Uint32Array(1))[0]!;
-    const ordered = [...live].sort((a, b) => a.joinedAt - b.joinedAt);
-    s.match = createMatch(
-      ordered.map((m) => ({ id: m.id, name: m.name, color: m.color, emblem: m.emblem })),
-      s.config,
-      seed,
-      now,
-      s.timeScale,
-    );
+    // Seats are assigned at random (fairness: every seat on a layout is equivalent; SPEC §2.2).
+    const seatIds = live.map((m) => m.id);
+    for (let i = seatIds.length - 1; i > 0; i--) {
+      const j = crypto.getRandomValues(new Uint32Array(1))[0]! % (i + 1);
+      [seatIds[i], seatIds[j]] = [seatIds[j]!, seatIds[i]!];
+    }
+    s.match = {
+      game: createGame(live.length, MATCH_CONFIGS[s.config].turns, now, s.timeScale),
+      seatIds,
+    };
     s.stage = "match";
     this.results = null;
     for (const m of live) m.ready = false;
@@ -415,7 +419,7 @@ export class RoomObject extends DurableObject<Env> {
     const now = Date.now();
     // D-07: voluntary Leave is an immediate departure.
     if (s.stage === "match" && s.match) {
-      departPlayer(s.match, pid, now);
+      depart(s.match.game, this.seatOf(pid), now);
       m.departed = true;
     } else {
       s.members = s.members.filter((x) => x.id !== pid);
@@ -461,7 +465,7 @@ export class RoomObject extends DurableObject<Env> {
     for (const m of s.members) {
       if (m.departed || connected.has(m.id) || m.graceUntil === null || now < m.graceUntil) continue;
       if (s.stage === "match" && s.match) {
-        departPlayer(s.match, m.id, now);
+        depart(s.match.game, this.seatOf(m.id), now);
         m.departed = true;
       } else {
         s.members = s.members.filter((x) => x.id !== m.id);
@@ -470,10 +474,8 @@ export class RoomObject extends DurableObject<Env> {
     this.transferHostIfNeeded();
 
     if (s.stage === "match" && s.match) {
-      const before = s.match.round;
-      advance(s.match, now);
-      if (s.match.round !== before) this.syncRegistry();
-      if (s.match.phase === "ended") this.finishMatch(now);
+      advance(s.match.game, now);
+      if (s.match.game.phase === "ended") this.finishMatch(now);
     }
 
     if (s.stage === "results" && s.rematch) {
@@ -506,13 +508,13 @@ export class RoomObject extends DurableObject<Env> {
 
   private finishMatch(now: number) {
     const s = this.state!;
-    const results = computeResults(s.match!);
+    const results = this.computeResults(s.match!);
     this.results = results;
     // APPROVED: delete match-specific state at match end; keep only minimal room membership.
     s.match = null;
     s.stage = "results";
     s.members = s.members.filter((m) => !m.departed);
-    s.rematch = { endsAt: now + Math.round(PHASE_MS.rematch * s.timeScale), votes: {} };
+    s.rematch = { endsAt: now + Math.round(REMATCH_MS * s.timeScale), votes: {} };
     this.transferHostIfNeeded();
     this.broadcastRaw({ v: PROTOCOL_VERSION, t: "results", results });
   }
@@ -521,7 +523,7 @@ export class RoomObject extends DurableObject<Env> {
     const s = this.state;
     if (!s) return;
     const times: number[] = [];
-    if (s.match && s.match.phase !== "ended") times.push(s.match.phaseEndsAt);
+    if (s.match && s.match.game.phase !== "ended") times.push(s.match.game.phaseEndsAt);
     if (s.rematch) times.push(s.rematch.endsAt);
     const connected = this.connectedIds();
     for (const m of s.members)
@@ -590,57 +592,7 @@ export class RoomObject extends DurableObject<Env> {
   private buildView(pid: PlayerId, connected: Set<PlayerId>): RoomView {
     const s = this.state!;
     const now = Date.now();
-    const graceOf = (id: PlayerId) => s.members.find((m) => m.id === id)?.graceUntil ?? null;
-    let match: MatchView | null = null;
-    if (s.match) {
-      const mt = s.match;
-      const meP = mt.players.find((p) => p.id === pid);
-      match = {
-        round: mt.round,
-        totalRounds: mt.totalRounds,
-        phase: mt.phase,
-        phaseStartedAt: mt.phaseStartedAt,
-        phaseEndsAt: mt.phaseEndsAt,
-        event: mt.round > 0 ? mt.event : null,
-        pastEvents: mt.eventDeck.slice(0, Math.max(0, mt.round - 1)),
-        presence: mt.presence,
-        players: mt.players.map((p) => ({
-          id: p.id,
-          name: p.name,
-          color: p.color,
-          emblem: p.emblem,
-          seat: p.seat,
-          reserve: p.reserve,
-          influence: p.influence,
-          status: p.status,
-          beaconStreak: p.beaconStreak,
-          locked: mt.phase === "actions" ? Boolean(mt.actions[p.id]?.locked) : false,
-          hasObjective: p.objective !== null,
-          connected: connected.has(p.id),
-          graceUntil: connected.has(p.id) ? null : graceOf(p.id),
-        })),
-        priorityOrder: mt.priorityOrder,
-        pacts: mt.pacts,
-        proposals: mt.proposals.filter((x) => x.from === pid || x.to === pid),
-        lowestAtRoundStart: mt.lowestAtRoundStart,
-        lastSteps: mt.phase === "reveal" || mt.phase === "scoring" ? mt.lastSteps : null,
-        lastScoring: mt.phase === "scoring" ? mt.lastScoring : null,
-        me: meP
-          ? {
-              objectiveOptions: meP.objectiveOptions,
-              objective: meP.objective,
-              objectiveAuto: meP.objectiveAuto,
-              progress: meP.progress,
-              progressText: meP.objective
-                ? progressText(meP.objective, meP.progress, mt.presence, pid)
-                : null,
-              recovery: mt.recovery.includes(pid),
-              action: mt.actions[pid] ?? null,
-              proposalSent: mt.proposalsSent.includes(pid),
-            }
-          : null,
-      };
-    }
+    const match: MatchView | null = s.match ? this.matchView(s.match, pid, connected) : null;
     let rematch: RoomView["rematch"] = null;
     if (s.rematch) {
       const voters = s.members.filter((m) => connected.has(m.id));
@@ -677,6 +629,71 @@ export class RoomObject extends DurableObject<Env> {
       match,
       rematch,
       results: null,
+    };
+  }
+
+  private seatOf(pid: PlayerId): number {
+    return this.state?.match ? this.state.match.seatIds.indexOf(pid) : -1;
+  }
+
+  /** Resolves the turn early once every connected, active player has locked. */
+  private resolveIfAllLocked(now: number) {
+    const m = this.state?.match;
+    if (!m) return;
+    const connected = this.connectedIds();
+    const seats = new Set(m.seatIds.flatMap((id, seat) => (connected.has(id) ? [seat] : [])));
+    maybeResolveEarly(m.game, seats, now);
+  }
+
+  private matchView(m: RoomMatch, pid: PlayerId, connected: Set<PlayerId>): MatchView {
+    const s = this.state!;
+    const g = m.game;
+    const rows = standings(g);
+    const mySeat = m.seatIds.indexOf(pid);
+    return {
+      players: g.players,
+      turn: g.turn,
+      totalTurns: g.totalTurns,
+      phase: g.phase,
+      phaseStartedAt: g.phaseStartedAt,
+      phaseEndsAt: g.phaseEndsAt,
+      territories: g.territories,
+      seats: m.seatIds.map((id, seat) => {
+        const mem = s.members.find((x) => x.id === id)!;
+        return {
+          seat,
+          id,
+          name: mem.name,
+          color: mem.color,
+          emblem: mem.emblem,
+          status: g.departed[seat] ? "departed" : "active",
+          locked: g.phase === "planning" && g.locked[seat]!,
+          connected: connected.has(id),
+          graceUntil: connected.has(id) ? null : mem.graceUntil,
+          territories: rows[seat]!.territories,
+          troops: rows[seat]!.troops,
+        };
+      }),
+      lastReport: g.lastReport,
+      lastBoard: g.lastBoard,
+      // PRIVATE: only the viewer's own orders, never anyone else's.
+      me: mySeat >= 0 ? { seat: mySeat, orders: g.orders[mySeat]!, locked: g.locked[mySeat]! } : null,
+    };
+  }
+
+  private computeResults(m: RoomMatch): MatchResults {
+    const s = this.state!;
+    const g = m.game;
+    return {
+      players: g.players,
+      turnsPlayed: g.turn,
+      totalTurns: g.totalTurns,
+      endReason: g.endReason ?? "turns",
+      board: g.territories,
+      standings: standings(g).map((r) => {
+        const mem = s.members.find((x) => x.id === m.seatIds[r.seat])!;
+        return { ...r, id: mem.id, name: mem.name, color: mem.color, emblem: mem.emblem };
+      }),
     };
   }
 

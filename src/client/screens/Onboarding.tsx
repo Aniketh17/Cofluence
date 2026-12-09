@@ -1,131 +1,74 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Crosshair, Flag, MoveRight, Shield, Swords } from "lucide-react";
 import { Modal, Btn } from "../components/ui.tsx";
-import { ActionIcon, ACTION_META } from "../components/ActionIcon.tsx";
-import { Board } from "../board/Board.tsx";
-import { emptyPresence } from "../../domain/board.ts";
-import { EVENTS, EVENT_IDS, OBJECTIVES, OBJECTIVE_IDS } from "../../domain/constants.ts";
-import type { ActionKind } from "../../domain/types.ts";
-import { EventGlyph } from "../game/EventGlyph.tsx";
+import { getLayout } from "../../domain/hex/layout.ts";
+import { createGame } from "../../domain/conquest/game.ts";
+import { HexMap } from "../map/HexMap.tsx";
+import { seatStyle } from "../play/describe.ts";
 
-const KEY = "confluence.onboarded.v1";
+const KEY = "confluence.onboarded.v2";
 export const onboardingSeen = () => localStorage.getItem(KEY) === "1";
 
-const demoPresence = (() => {
-  const p = emptyPresence();
-  p[0] = { a: 3, b: 1 };
-  p[1] = { b: 2 };
-  p[8] = { a: 2, b: 2 };
-  p[7] = { a: 2 };
-  return p;
-})();
-const demoPlayers = [
-  { id: "a", name: "You", color: "coral" as const, emblem: "star" as const },
-  { id: "b", name: "Rival", color: "azure" as const, emblem: "bolt" as const },
+const DEMO_SEATS = [
+  seatStyle({ name: "You", color: "coral", emblem: "star" }),
+  seatStyle({ name: "Rival", color: "azure", emblem: "bolt" }),
 ];
 
 const SLIDES = [
   {
-    title: "Welcome to the Shattered World",
-    body: "Nine floating facilities are linked by bridges and energy routes. Eight sit in a ring; the CORE sits in the middle and links to all of them.",
+    title: "An island of hexes",
+    body: "Every player starts with a Home Base on the shore holding 4 troops. The CORE sits in the middle, reachable only across bridges from the Gates around it.",
     art: "board",
   },
   {
-    title: "Presence means control",
-    body: "You have 12 Presence tokens: 2 start on your home facility, 10 wait in reserve. Have strictly the most Presence at a node to control it. A tie means it's contested and scores nothing.",
-    art: "control",
+    title: "Three orders, all at once",
+    body: "Each turn everyone has 30 seconds to place up to three orders, in secret, then lock them. When everyone has locked, or time runs out, every order resolves at the same moment.",
+    art: "orders",
   },
   {
-    title: "One secret action per round",
-    body: "Everyone picks one action in secret, then all actions are revealed together. DISRUPT happens first, then EXPAND and SHIFT in a rotating priority order.",
-    art: "actions",
+    title: "Four commands",
+    body: "CONQUER moves 1 troop into an empty neighbouring territory. ATTACK sends troops at a rival's territory. FORTIFY adds +2 defence to one of yours. REINFORCE moves troops up to 3 steps through your own land.",
+    art: "commands",
   },
   {
-    title: "PACTs and events",
-    body: "Each round reveals a public event that bends the rules. During negotiation you can offer one player a PACT: both move into the same node and you each get +1 bonus Presence. PACTs expire after the round.",
-    art: "pacts",
+    title: "How battles work",
+    body: "Reinforcements arrive first. Then the side with strictly the most troops wins, keeping the difference to the next largest. On a tie, the defender holds. Rival attacks never combine. Home Bases can't be attacked, so nobody is eliminated.",
+    art: "battle",
   },
   {
-    title: "Two ways to win",
-    body: "Score Influence each round: +1 per outer node and +2 for the CORE. Hold the CORE plus 2 outer nodes for 3 scorings in a row to light the Confluence Beacon and win instantly. Otherwise, the highest Influence wins. Your secret mission is worth +3.",
-    art: "win",
+    title: "The road to the CORE",
+    body: "Own 9 territories with an unbroken chain from your Home Base to a Gate, and you may attack the CORE from that Gate. Its guardian has 6 troops. After the last turn, the most territories wins, then the most troops.",
+    art: "core",
   },
 ];
 
 function Art({ kind }: { kind: string }) {
-  switch (kind) {
-    case "board":
-    case "control":
-      return (
-        <div className="ob-board">
-          <Board presence={demoPresence} players={demoPlayers} showLabels={false} />
-        </div>
-      );
-    case "actions":
-      return (
-        <div className="ob-actions">
-          {(Object.keys(ACTION_META) as ActionKind[]).map((k, i) => (
-            <motion.div
-              key={k}
-              className="ob-action"
-              style={{ "--tint": ACTION_META[k].tint } as React.CSSProperties}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.08 * i }}
-            >
-              <span className="ob-action-icon">
-                <ActionIcon kind={k} size={30} />
-              </span>
-              <strong>{ACTION_META[k].label}</strong>
-              <span>{ACTION_META[k].summary}</span>
-            </motion.div>
-          ))}
-        </div>
-      );
-    case "pacts":
-      return (
-        <div className="ob-events">
-          {EVENT_IDS.slice(0, 6).map((e, i) => (
-            <motion.div
-              key={e}
-              className="ob-event"
-              initial={{ opacity: 0, rotateY: 90 }}
-              animate={{ opacity: 1, rotateY: 0 }}
-              transition={{ delay: 0.07 * i }}
-            >
-              <EventGlyph id={e} size={26} />
-              <strong>{EVENTS[e].name}</strong>
-            </motion.div>
-          ))}
-        </div>
-      );
-    case "win":
-      return (
-        <div className="ob-win">
-          <div className="ob-beacon">
-            <div className="ob-beacon-pips">
-              {[0, 1, 2].map((i) => (
-                <motion.span
-                  key={i}
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ delay: 0.25 * i + 0.2, type: "spring" }}
-                />
-              ))}
-            </div>
-            <strong>Confluence Beacon</strong>
-            <span>CORE + 2 outer nodes, 3 scorings in a row</span>
-          </div>
-          <div className="ob-beacon ob-beacon--alt">
-            <span className="ob-big">+3</span>
-            <strong>Secret mission</strong>
-            <span>Pick 1 of 2 private objectives before Round 1</span>
-          </div>
-        </div>
-      );
-  }
-  return null;
+  const layout = useMemo(() => getLayout(2), []);
+  const board = useMemo(() => createGame(2, 12, 0, 1).territories, []);
+  if (kind === "board")
+    return <HexMap layout={layout} territories={board} seats={DEMO_SEATS} focusSeat={0} />;
+  const icons = {
+    orders: [Flag, Swords, Shield],
+    commands: [Flag, Swords, Shield, MoveRight],
+    battle: [Swords, Shield],
+    core: [Crosshair],
+  }[kind] ?? [Flag];
+  return (
+    <div className="ob-icons">
+      {icons.map((I, i) => (
+        <motion.span
+          key={i}
+          className="ob-icon"
+          initial={{ scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ delay: 0.1 * i, type: "spring", stiffness: 260, damping: 18 }}
+        >
+          <I size={40} />
+        </motion.span>
+      ))}
+    </div>
+  );
 }
 
 export function Onboarding({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -225,84 +168,68 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
       )}
       <h2>Rules reference</h2>
       <section>
-        <h3>Round (about 60 seconds)</h3>
+        <h3>A turn</h3>
         <ol>
           <li>
-            <b>Event (5s):</b> a public modifier for this round only.
+            <b>Planning (30s):</b> place up to three orders. Any slot may stay empty. Lock when you're done;
+            you can unlock and change your mind until the turn resolves.
           </li>
           <li>
-            <b>Negotiation (25s):</b> send at most one PACT proposal; accept or reject offers; quick messages.
-          </li>
-          <li>
-            <b>Secret action (15s):</b> choose and <b>lock</b> one action. Unlocked choices count as passing.
-          </li>
-          <li>
-            <b>Reveal (10s):</b> FORTIFY shields go up, then DISRUPTs, then EXPAND/SHIFT, then PACT bonuses,
-            all in rotating priority order.
-          </li>
-          <li>
-            <b>Scoring (5s):</b> sole controllers score: outer +1, CORE +2.
+            <b>Resolution:</b> everyone's orders are checked against the board as it stood at the start of the
+            turn, then resolve together: fortifications, reinforcements, battles, conquests, then growth.
           </li>
         </ol>
       </section>
       <section>
-        <h3>Actions</h3>
+        <h3>Commands</h3>
         <ul>
           <li>
-            <b>EXPAND:</b> +2 Presence from reserve onto a node next to one you control. You can hold at most
-            4 Presence on any one node.
+            <b>CONQUER:</b> move 1 troop from one of your territories into an empty neighbouring territory. If
+            two players conquer the same territory, both are turned back.
           </li>
           <li>
-            <b>SHIFT:</b> move 1–2 Presence from a node you control to a neighbour, leaving at least 1 behind.
+            <b>ATTACK:</b> send troops from one of your territories at a neighbouring rival territory. A
+            territory always keeps at least 1 troop.
           </li>
           <li>
-            <b>DISRUPT:</b> remove 1 opponent Presence at a node where you both have Presence. You can never
-            take a player's last Presence on the board.
+            <b>FORTIFY:</b> +2 defence for one of your territories this turn.
           </li>
           <li>
-            <b>FORTIFY:</b> blocks the first DISRUPT against your Presence at one node this round.
+            <b>REINFORCE:</b> move troops up to 3 steps through your own connected territory. They arrive
+            before battles, and can be used by an attack in the same turn, but can't be passed on again that
+            turn.
           </li>
           <li>
-            <b>Comeback rule:</b> if you control no node when actions open, you may EXPAND or SHIFT from any
-            node holding your Presence.
+            A territory holds at most 8 troops. Captured territory doesn't attack again in the same turn.
           </li>
-          <li>Every action is all-or-nothing: if it's no longer legal when it resolves, nothing happens.</li>
         </ul>
       </section>
       <section>
-        <h3>Events</h3>
+        <h3>Battles</h3>
         <ul>
-          {EVENT_IDS.map((e) => (
-            <li key={e}>
-              <b>{EVENTS[e].name}:</b> {EVENTS[e].detail}
-            </li>
-          ))}
+          <li>
+            Every attacker is a separate side, and the defenders count as a side too. Only the strictly
+            largest side wins; its survivors are its strength minus the next largest.
+          </li>
+          <li>If no side is strictly largest, the defender holds and always keeps at least 1 troop.</li>
+          <li>Attackers' troops that leave never come back, win or lose.</li>
         </ul>
       </section>
       <section>
-        <h3>Secret missions (+3 Influence, revealed at the end)</h3>
+        <h3>Growth</h3>
         <ul>
-          {OBJECTIVE_IDS.map((o) => (
-            <li key={o}>
-              <b>{OBJECTIVES[o].name}:</b> {OBJECTIVES[o].goal}
-            </li>
-          ))}
+          <li>After each turn, territories below 3 troops gain 1. Home Bases gain 2, up to 6.</li>
+          <li>The CORE's guardian goes back to 6 every turn while nobody holds it.</li>
         </ul>
       </section>
       <section>
         <h3>Winning</h3>
         <ul>
+          <li>Home Bases can never be attacked, so nobody is eliminated.</li>
+          <li>After the last turn, players are ranked by territories, then troops. Ties share the place.</li>
           <li>
-            <b>Confluence Beacon:</b> solely control the CORE and at least 2 outer nodes at 3 scorings in a
-            row and you win immediately.
-          </li>
-          <li>
-            Otherwise, after the last round, the highest Influence (including mission bonuses) wins. Ties
-            share the victory.
-          </li>
-          <li>
-            Nobody is ever eliminated. If you disconnect you have 2 minutes to return; after that your
-            Presence leaves the board and you can't win.
+            If you disconnect you have 2 minutes to come back. If you leave, your land becomes neutral and
+            only your Home Base remains.
           </li>
         </ul>
       </section>

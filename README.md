@@ -1,10 +1,12 @@
 # CONFLUENCE
 
-A private browser strategy game for 2–8 players. Each round, factions spread Presence across nine floating facilities in the Shattered World, make public PACTs, choose one secret action, and then watch every action resolve at once. Control nodes to earn Influence, complete your secret mission for a bonus, and light the Confluence Beacon to win early.
+A private browser strategy game for 2–6 players on an island of hexes. Each turn every player has 30 seconds to place up to three orders (CONQUER, ATTACK, FORTIFY, REINFORCE) in secret; then all orders resolve at the same moment on the server. Home Bases can never be attacked, so nobody is eliminated.
+
+> **Branch status (`redesign/hex-conquest`):** Phase 2 (game engine) is complete. PACTs, secret missions, events and the CORE victory campaign are specified in [docs/SPEC.md](docs/SPEC.md) and come in later phases. The live site still runs the original prototype (`prototype-v1`); nothing on this branch is deployed.
 
 - No accounts and no installs. One player creates a room and the others join with a 6-character code or link.
 - Built to run entirely on the **Cloudflare Workers Free plan** (Workers, static assets and SQLite-backed Durable Objects) at **$0**.
-- Matches run 5, 7 or 9 rounds and take about 6–10 minutes.
+- Matches run 12, 16 or 20 turns, chosen by the host.
 
 ## Quick start
 
@@ -19,35 +21,33 @@ To try a match alone, open the room link in a second browser profile or a privat
 
 ## Commands
 
-| Command              | What it does                                                                             |
-| -------------------- | ---------------------------------------------------------------------------------------- |
-| `npm run dev`        | Local Worker + Durable Objects (wrangler) and the Vite dev server with hot reload        |
-| `npm run check`      | Typecheck (client, worker, tooling) + lint + unit/property tests + production build      |
-| `npm test`           | 38 domain tests, including fast-check property tests (token conservation, caps, replay)  |
-| `npm run simulate`   | Plays 8,400 bot matches and writes `docs/SIMULATION_REPORT.md`                           |
-| `npm run e2e:server` | Starts a fast-clock Worker on :8788 (all phase timers ×0.08) for e2e                     |
-| `npm run e2e`        | Full multiplayer matches over real WebSockets against :8788                              |
-| `npm run qa:visual`  | Three Playwright browsers play a match against :5173 and screenshot each phase to `.qa/` |
-| `npm run deploy`     | Builds and deploys to `*.workers.dev` (see `docs/DEPLOYMENT.md`)                         |
+| Command              | What it does                                                                                                                                                                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run dev`        | Local Worker + Durable Objects (wrangler) and the Vite dev server with hot reload                                                                                                                                                               |
+| `npm run check`      | Typecheck (client, worker, tooling) + lint + unit/property tests + production build                                                                                                                                                             |
+| `npm test`           | 91 tests: board geometry and fairness for every player count, every command and rejection, combat examples, joint strikes, the turn state machine, and fast-check properties (invariants, determinism, slot-order independence, no elimination) |
+| `npm run e2e:server` | Starts a fast-clock Worker on :8788 (all phase timers ×0.08) for e2e                                                                                                                                                                            |
+| `npm run e2e`        | Full 2- to 6-player matches over real WebSockets against :8788: privacy, locking, early resolution, deadline, exploits, reconnect, departure, results                                                                                           |
+| `npm run qa:lab`     | Playwright screenshots of the Board Lab (`/lab`) against :5173                                                                                                                                                                                  |
+| `npm run deploy`     | Builds and deploys to `*.workers.dev` (see `docs/DEPLOYMENT.md`)                                                                                                                                                                                |
 
 ## Layout
 
 ```
-src/domain/   pure, deterministic rules engine (no I/O): board, actions, resolution, scoring, match flow
+src/domain/   pure, deterministic rules engine (no I/O): hex board and layouts (hex/), orders, resolution, turn flow (conquest/)
 src/shared/   wire protocol (versioned, validated) and per-player view types
 src/server/   Cloudflare Worker routes, RoomObject (one Durable Object per room), RegistryObject (codes + capacity)
-src/client/   React app: screens, isometric SVG board, game UI, synthesized sound
+src/client/   React app: screens, isometric hex map (map/), match screen (play/), Board Lab (lab/), synthesized sound
 tests/        vitest + fast-check
-scripts/      simulation, e2e, visual QA
-docs/         decisions, architecture, test plan, deployment, simulation report
+scripts/      e2e, Board Lab screenshots
+docs/         spec, decisions, architecture, test plan, deployment (prototype docs in docs/archive/)
 reference/    the source design specification and visual reference
 ```
 
 ## Documentation
 
+- [docs/SPEC.md](docs/SPEC.md): the canonical game rules
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the pieces fit, and the privacy model
-- [docs/DECISIONS.md](docs/DECISIONS.md): every rule clarification that was approved during the build
-- [docs/OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md): items to watch in human playtests
+- [docs/DECISIONS.md](docs/DECISIONS.md): approved decisions, implementation choices and open questions
 - [docs/TEST_PLAN.md](docs/TEST_PLAN.md): what is tested and how
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): $0 deployment on Cloudflare Workers Free
-- [docs/SIMULATION_REPORT.md](docs/SIMULATION_REPORT.md): balance simulation results

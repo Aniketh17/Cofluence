@@ -114,17 +114,17 @@ No player ever sees another player's orders before they are revealed. Click orde
 
 ## 5. Order rules — LOCKED
 
-| Rule                                             | Value                                                                                                                                  |
-| ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Orders per turn                                  | 3, any mix, repeats allowed                                                                                                            |
-| Validation                                       | Every order is checked against the **start-of-turn** board, so new territory can't be chained in one turn                              |
-| Several ATTACKs on one target by the same player | Allowed; the forces combine                                                                                                            |
-| FORTIFY                                          | Once per territory                                                                                                                     |
-| CONQUER                                          | Once per target                                                                                                                        |
-| REINFORCE                                        | May repeat. Destinations are capped at 8 troops; any overflow stays at the source.                                                     |
-| One source used by several orders                | Allowed, but the total sent never exceeds `troops − 1` (IMPL: orders are taken in slot order, so a later order sends whatever is left) |
-| Troop amounts                                    | ATTACK and REINFORCE default to "all but 1", with a stepper to change it (IMPL)                                                        |
-| Orders that fail validation at the deadline      | Dropped and listed in that player's turn report                                                                                        |
+| Rule                                             | Value                                                                                                                                                                                                                              |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Orders per turn                                  | 3, any mix, repeats allowed                                                                                                                                                                                                        |
+| Validation                                       | Every order is checked against the **start-of-turn** board, so new territory can't be chained in one turn                                                                                                                          |
+| Several ATTACKs on one target by the same player | Allowed; the forces combine                                                                                                                                                                                                        |
+| FORTIFY                                          | Once per territory                                                                                                                                                                                                                 |
+| CONQUER                                          | Once per target                                                                                                                                                                                                                    |
+| REINFORCE                                        | May repeat. Destinations are capped at 8 troops; any overflow stays at the source.                                                                                                                                                 |
+| One source used by several orders                | Allowed, but the total sent never exceeds `troops − 1`. Troops reinforced in this turn may attack or conquer this turn, but not be reinforced onward (IMPL: I-10). A set that would overspend is refused when placed (IMPL: I-06). |
+| Troop amounts                                    | ATTACK and REINFORCE default to "all but 1", with a stepper to change it (IMPL)                                                                                                                                                    |
+| Orders that fail validation at the deadline      | Dropped and listed in that player's turn report                                                                                                                                                                                    |
 
 ## 6. Commands — LOCKED
 
@@ -132,7 +132,7 @@ No player ever sees another player's orders before they are revealed. Click orde
   - Target: an empty neutral territory next to one you own. Never the CORE.
   - Moves 1 troop from an adjacent territory you own.
   - The new territory starts with 1 troop.
-  - If two or more players CONQUER the same tile, it is a **standoff**: nobody takes it, and each troop returns to its source.
+  - If two or more players CONQUER the same tile, it is a **standoff**: nobody takes it, and each troop returns to its source if the player still owns it (IMPL: I-11).
 - **ATTACK:**
   - Target: an enemy territory next to one you own that has troops to spare.
   - **Home Bases can never be attacked.**

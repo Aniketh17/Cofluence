@@ -62,6 +62,14 @@
   font: 800 11px var(--font-display);
   fill: #ffffff;
 }
+.hexmap .pin__t {
+  font: 800 9.5px var(--font-display);
+  fill: #ffffff;
+}
+.hexmap .arrow__line {
+  stroke-dasharray: 7 5;
+  animation: bridge-flow 0.9s linear infinite;
+}
 .hexmap .lit-ring {
   animation: lit-pulse 1.4s ease-in-out infinite;
 }

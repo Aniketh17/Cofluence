@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useRef } from "react";
 import { motion } from "motion/react";
-import { Award, Check, Crown, Home as HomeIcon, RefreshCw, Target, X } from "lucide-react";
-import { COLORS, EVENTS, OBJECTIVES } from "../../domain/constants.ts";
-import type { MatchResults } from "../../domain/types.ts";
+import { Crown, Flag, Home as HomeIcon, RefreshCw } from "lucide-react";
+import { COLORS } from "../../domain/constants.ts";
+import { getLayout } from "../../domain/hex/layout.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
-import type { RoomView } from "../../shared/view.ts";
-import { Board } from "../board/Board.tsx";
+import type { MatchResults, RoomView } from "../../shared/view.ts";
+import { HexMap } from "../map/HexMap.tsx";
+import { seatStyle } from "../play/describe.ts";
 import { Avatar } from "../components/Avatar.tsx";
 import { AnimatedNumber, Btn, Ring } from "../components/ui.tsx";
 import { useRemaining } from "../lib/clock.ts";
 import { sfx } from "../lib/sfx.ts";
 
 const END_TEXT: Record<MatchResults["endReason"], string> = {
-  beacon: "Ended early: the Confluence Beacon was lit",
-  rounds: "All rounds played",
-  players: "Ended early: not enough players remained",
+  turns: "All turns played",
+  players: "Ended early: fewer than two players remained",
 };
 
 export function Results({
@@ -37,7 +37,9 @@ export function Results({
     }
   }, [r]);
 
-  if (!r) {
+  const layout = useMemo(() => (r ? getLayout(r.players) : null), [r]);
+
+  if (!r || !layout) {
     return (
       <div className="centered">
         <div className="panel panel-pad results-missing">
@@ -51,9 +53,11 @@ export function Results({
     );
   }
 
-  const ranked = [...r.players].sort((a, b) => a.rank - b.rank);
-  const winners = ranked.filter((p) => p.winner);
+  const ranked = [...r.standings].sort((a, b) => a.rank - b.rank || a.seat - b.seat);
+  const winners = ranked.filter((p) => p.rank === 1 && !p.departed);
   const iWon = winners.some((w) => w.id === view.you);
+  const seats = [...r.standings].sort((a, b) => a.seat - b.seat).map(seatStyle);
+  const mySeat = r.standings.find((p) => p.id === view.you)?.seat ?? null;
 
   return (
     <div className="results">
@@ -84,13 +88,12 @@ export function Results({
             ? "No winner"
             : iWon
               ? winners.length > 1
-                ? "You share the win!"
+                ? "You share first place!"
                 : "You win!"
-              : `${winners.map((w) => w.name).join(" & ")} ${winners.length > 1 ? "win" : "wins"}!`}
+              : `${winners.map((w) => w.name).join(" & ")} ${winners.length > 1 ? "share first place" : "wins"}!`}
         </h1>
         <p className="muted">
-          {r.roundsPlayed} of {r.totalRounds} rounds ·{" "}
-          {r.config === "quick" ? "Quick" : r.config === "standard" ? "Standard" : "Extended"} match
+          {r.turnsPlayed} of {r.totalTurns} turns · {r.players} players · ranked by territories, then troops
         </p>
       </motion.section>
 
@@ -101,12 +104,12 @@ export function Results({
             {ranked.map((p, i) => (
               <motion.li
                 key={p.id}
-                className={`${p.winner ? "is-winner" : ""}${p.id === view.you ? " is-you" : ""}${!p.eligible ? " is-out" : ""}`}
+                className={`${p.rank === 1 && !p.departed ? "is-winner" : ""}${p.id === view.you ? " is-you" : ""}${p.departed ? " is-out" : ""}`}
                 initial={{ opacity: 0, x: -20 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: 0.5 + i * 0.08 }}
               >
-                <span className="rank-no">{p.eligible ? p.rank : "–"}</span>
+                <span className="rank-no">{p.departed ? "–" : p.rank}</span>
                 <Avatar color={p.color} emblem={p.emblem} size={40} />
                 <div className="rank-main">
                   <strong>
@@ -114,19 +117,13 @@ export function Results({
                     {p.id === view.you && <span className="muted"> (you)</span>}
                   </strong>
                   <span className="rank-break">
-                    {p.boardInfluence} board
-                    {p.objectiveBonus > 0 && <b className="gold"> + {p.objectiveBonus} mission</b>}
-                    {p.status === "departed" && <span className="muted"> · left the match</span>}
+                    {p.troops} troops
+                    {p.holdsCore && <b className="gold"> · holds the CORE</b>}
+                    {p.departed && <span className="muted"> · left the match</span>}
                   </span>
-                  {p.objective && (
-                    <span className={`rank-objective${p.objectiveCompleted ? " done" : ""}`}>
-                      <Target size={13} /> {OBJECTIVES[p.objective].name}{" "}
-                      {p.objectiveCompleted ? <Check size={13} /> : <X size={13} />}
-                    </span>
-                  )}
                 </div>
-                <span className="rank-score" style={{ color: COLORS[p.color].deep }}>
-                  <AnimatedNumber value={p.finalInfluence} />
+                <span className="rank-score" style={{ color: COLORS[p.color].deep }} title="Territories">
+                  <Flag size={16} /> <AnimatedNumber value={p.territories} />
                 </span>
               </motion.li>
             ))}
@@ -135,124 +132,13 @@ export function Results({
 
         <section className="panel panel-pad results-board">
           <h2>Final board</h2>
-          <Board
-            presence={r.finalPresence}
-            players={r.players.map((p) => ({ id: p.id, name: p.name, color: p.color, emblem: p.emblem }))}
-            you={view.you}
-            showLabels={false}
-            ariaLabel="Final board"
-          />
-        </section>
-
-        <section className="panel panel-pad results-highlights">
-          <h2>Highlights</h2>
-          <div className="highlight-grid">
-            {r.highlights.map((h, i) => {
-              const p = r.players.find((x) => x.id === h.playerId);
-              return (
-                <motion.div
-                  key={h.title}
-                  className="highlight"
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ delay: 0.8 + i * 0.08 }}
-                >
-                  {p ? <Avatar color={p.color} emblem={p.emblem} size={34} /> : <Award size={30} />}
-                  <div>
-                    <strong>{h.title}</strong>
-                    <span className="muted tiny">{h.text}</span>
-                  </div>
-                </motion.div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="panel panel-pad results-chart">
-          <h2>Influence by round</h2>
-          <RoundChart results={r} />
+          <HexMap layout={layout} territories={r.board} seats={seats} focusSeat={mySeat} />
         </section>
 
         <section className="panel panel-pad results-rematch">
           <Rematch view={view} send={send} onLeave={onLeave} />
         </section>
       </div>
-    </div>
-  );
-}
-
-function RoundChart({ results }: { results: MatchResults }) {
-  const series = useMemo(
-    () =>
-      results.players.map((p) => {
-        let acc = 0;
-        const pts = [0, ...results.rounds.map((rd) => (acc += rd.gains[p.id] ?? 0))];
-        return { p, pts };
-      }),
-    [results],
-  );
-  const max = Math.max(4, ...series.flatMap((s) => s.pts));
-  const n = results.rounds.length;
-  const W = 520;
-  const H = 220;
-  const pad = { l: 34, r: 12, t: 12, b: 28 };
-  const x = (i: number) => pad.l + (i / Math.max(1, n)) * (W - pad.l - pad.r);
-  const y = (v: number) => H - pad.b - (v / max) * (H - pad.t - pad.b);
-  const ticks = [0, Math.round(max / 2), max];
-  return (
-    <div className="chart-wrap">
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        className="round-chart"
-        role="img"
-        aria-label="Cumulative board Influence by round"
-      >
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} className="grid" />
-            <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" className="axis">
-              {t}
-            </text>
-          </g>
-        ))}
-        {results.rounds.map((rd, i) => (
-          <text key={rd.round} x={x(i + 1)} y={H - 8} textAnchor="middle" className="axis">
-            R{rd.round}
-            <title>{EVENTS[rd.event].name}</title>
-          </text>
-        ))}
-        {series.map(({ p, pts }, si) => (
-          <g key={p.id}>
-            <motion.polyline
-              points={pts.map((v, i) => `${x(i)},${y(v)}`).join(" ")}
-              fill="none"
-              stroke={COLORS[p.color].hex}
-              strokeWidth={3}
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              initial={{ pathLength: 0 }}
-              animate={{ pathLength: 1 }}
-              transition={{ delay: 0.6 + si * 0.1, duration: 1.2, ease: "easeOut" }}
-            />
-            <circle
-              cx={x(n)}
-              cy={y(pts[pts.length - 1] ?? 0)}
-              r={4.5}
-              fill={COLORS[p.color].hex}
-              stroke="#fff"
-              strokeWidth={2}
-            />
-          </g>
-        ))}
-      </svg>
-      <div className="chart-legend">
-        {results.players.map((p) => (
-          <span key={p.id}>
-            <i style={{ background: COLORS[p.color].hex }} /> {p.name}
-          </span>
-        ))}
-      </div>
-      <p className="muted tiny">Board Influence only. Mission bonuses are added at the end.</p>
     </div>
   );
 }

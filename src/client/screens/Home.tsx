@@ -1,61 +1,43 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { ArrowRight, BookOpen, Plus, ShieldCheck, Users, Zap } from "lucide-react";
-import { Board, type BoardPlayer } from "../board/Board.tsx";
-import { emptyPresence } from "../../domain/board.ts";
-import type { Presence } from "../../domain/types.ts";
+import { getLayout } from "../../domain/hex/layout.ts";
+import { hexDistance } from "../../domain/hex/coords.ts";
+import type { Territory } from "../../domain/conquest/targets.ts";
+import { HexMap, type SeatStyle } from "../map/HexMap.tsx";
+import { seatStyle } from "../play/describe.ts";
 import { Btn } from "../components/ui.tsx";
 import { SoundToggle } from "../components/SoundToggle.tsx";
 import { ROOM_CODE_ALPHABET } from "../../shared/protocol.ts";
 import type { Route } from "../App.tsx";
 import { sfx } from "../lib/sfx.ts";
 
-const DEMO_PLAYERS: BoardPlayer[] = [
-  { id: "a", name: "Coral", color: "coral", emblem: "star" },
-  { id: "b", name: "Azure", color: "azure", emblem: "bolt" },
-  { id: "c", name: "Lime", color: "lime", emblem: "leaf" },
-  { id: "d", name: "Violet", color: "violet", emblem: "moon" },
+const DEMO_LAYOUT = getLayout(4);
+const DEMO_SEATS: SeatStyle[] = [
+  seatStyle({ name: "Coral", color: "coral", emblem: "star" }),
+  seatStyle({ name: "Azure", color: "azure", emblem: "bolt" }),
+  seatStyle({ name: "Lime", color: "lime", emblem: "leaf" }),
+  seatStyle({ name: "Violet", color: "violet", emblem: "moon" }),
 ];
 
-/** A short looping "attract mode" so the home board feels alive. */
-const FRAMES: Record<number, Record<string, number>>[] = [
-  { 0: { a: 2 }, 2: { b: 2 }, 4: { c: 2 }, 6: { d: 2 } },
-  { 0: { a: 2 }, 1: { a: 2 }, 2: { b: 2 }, 4: { c: 2 }, 6: { d: 2 } },
-  { 0: { a: 2 }, 1: { a: 2 }, 2: { b: 2 }, 8: { b: 2 }, 4: { c: 2 }, 6: { d: 2 } },
-  { 0: { a: 2 }, 1: { a: 2 }, 2: { b: 2 }, 8: { b: 2 }, 4: { c: 2 }, 5: { c: 2 }, 6: { d: 2 } },
-  { 0: { a: 2 }, 1: { a: 2 }, 2: { b: 2 }, 8: { b: 2, d: 2 }, 4: { c: 2 }, 5: { c: 2 }, 6: { d: 2 } },
-  {
-    0: { a: 2 },
-    1: { a: 1, b: 2 },
-    2: { b: 1 },
-    8: { b: 2, d: 3 },
-    4: { c: 2 },
-    5: { c: 2 },
-    6: { d: 1 },
-    7: { d: 2 },
-  },
-  {
-    0: { a: 3 },
-    1: { a: 1, b: 2 },
-    2: { b: 1 },
-    8: { b: 2, d: 3 },
-    3: { c: 2 },
-    4: { c: 2 },
-    5: { c: 1 },
-    6: { d: 1 },
-    7: { d: 2 },
-  },
-];
-const frame = (i: number): Presence => {
-  const p = emptyPresence();
-  for (const [n, c] of Object.entries(FRAMES[i % FRAMES.length]!)) p[Number(n)] = { ...c };
-  return p;
-};
+/** Attract mode: each faction's territory spreads outward from its Home Base, then the loop restarts. */
+function demoFrame(step: number): Territory[] {
+  const reach = step % 5;
+  const homes = DEMO_LAYOUT.homes.map((id) => DEMO_LAYOUT.tiles[id]!.hex);
+  return DEMO_LAYOUT.tiles.map((t) => {
+    if (t.kind === "core") return { owner: null, troops: 6 };
+    const d = homes.map((h) => hexDistance(h, t.hex));
+    const best = Math.min(...d);
+    const seat = d.indexOf(best);
+    if (best > reach || d.filter((x) => x === best).length > 1) return { owner: null, troops: 0 };
+    return { owner: seat, troops: t.kind === "home" ? 6 : 3 };
+  });
+}
 
 export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => void }) {
   const [tick, setTick] = useState(0);
   const [code, setCode] = useState("");
-  const presence = useMemo(() => frame(tick), [tick]);
+  const territories = useMemo(() => demoFrame(tick), [tick]);
 
   useEffect(() => {
     const id = window.setInterval(() => setTick((t) => t + 1), 2600);
@@ -94,13 +76,13 @@ export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => v
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1, duration: 0.6 }}
           >
-            <span className="eyebrow">A private strategy game for 2–8 players</span>
+            <span className="eyebrow">A private strategy game for 2–6 players</span>
             <h1 className="title">
               <span>CONFLUENCE</span>
             </h1>
             <p className="tagline">
-              Every round changes the network. Every decision changes the balance of power.{" "}
-              <strong>Every alliance has an expiration date.</strong>
+              Three orders a turn. Everyone plans at once, and every move lands at the same moment.{" "}
+              <strong>Grow your territory and race for the CORE.</strong>
             </p>
           </motion.div>
 
@@ -156,7 +138,7 @@ export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => v
               <Users size={18} /> Private rooms: share a code or link
             </li>
             <li>
-              <Zap size={18} /> 6 to 10 minute matches
+              <Zap size={18} /> 12 to 20 turn matches, about 8 to 14 minutes
             </li>
             <li>
               <ShieldCheck size={18} /> No accounts, nothing stored
@@ -171,7 +153,7 @@ export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => v
           transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
           aria-hidden="true"
         >
-          <Board presence={presence} players={DEMO_PLAYERS} showLabels={false} />
+          <HexMap layout={DEMO_LAYOUT} territories={territories} seats={DEMO_SEATS} />
         </motion.section>
       </main>
     </div>

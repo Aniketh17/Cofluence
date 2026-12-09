@@ -1,0 +1,748 @@
+/**
+ * The match screen: shared 30-second planning with three order slots, then the resolved turn.
+ *
+ * The server is the only authority. This screen proposes orders and shows the server's answer:
+ * the slots always display `view.match.me.orders` as the server stored them. Valid targets and
+ * troop limits come from the same domain functions the server validates with, so a choice the
+ * player can make here is a choice the server accepts.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  Check,
+  Crosshair,
+  Flag,
+  Lock,
+  LogOut,
+  MoveRight,
+  Shield,
+  Swords,
+  Unlock,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { getLayout } from "../../domain/hex/layout.ts";
+import {
+  checkOrders,
+  maxCount,
+  type Order,
+  type OrderKind,
+  type OrderSlots,
+} from "../../domain/conquest/orders.ts";
+import { available, qualification, validTargets, type BoardState } from "../../domain/conquest/targets.ts";
+import type { ClientCommand } from "../../shared/protocol.ts";
+import type { MatchView, RoomView, SeatView } from "../../shared/view.ts";
+import { HexMap, type MapArrow, type MapPin } from "../map/HexMap.tsx";
+import { Avatar } from "../components/Avatar.tsx";
+import { Btn, Modal, Ring } from "../components/ui.tsx";
+import { SoundToggle } from "../components/SoundToggle.tsx";
+import { useRemaining } from "../lib/clock.ts";
+import { sfx } from "../lib/sfx.ts";
+import {
+  COMMAND_HINT,
+  COMMAND_LABEL,
+  battleOutlook,
+  describeBattle,
+  describeOrder,
+  seatStyle,
+  tileName,
+} from "./describe.ts";
+import "./play.css";
+
+const COMMANDS: OrderKind[] = ["conquer", "attack", "fortify", "reinforce"];
+const ICON: Record<OrderKind, typeof Flag> = {
+  conquer: Flag,
+  attack: Swords,
+  fortify: Shield,
+  reinforce: MoveRight,
+};
+
+interface Draft {
+  kind: OrderKind;
+  /** REINFORCE source, or an ATTACK/CONQUER source the player picked by hand. */
+  from: number | null;
+  to: number | null;
+  count: number;
+}
+
+export function HexGame({
+  view,
+  send,
+  onLeave,
+}: {
+  view: RoomView;
+  send: (c: ClientCommand) => void;
+  onLeave: () => void;
+}) {
+  const m = view.match!;
+  const layout = useMemo(() => getLayout(m.players), [m.players]);
+  const board: BoardState = useMemo(() => ({ layout, territories: m.territories }), [layout, m.territories]);
+  const seats = useMemo(() => m.seats.map(seatStyle), [m.seats]);
+  const me = m.me;
+  const mySeat = me?.seat ?? null;
+  const slots: OrderSlots = useMemo(() => me?.orders ?? [null, null, null], [me?.orders]);
+  const planning = m.phase === "planning" && me !== null && m.seats[me.seat]?.status === "active";
+  const locked = !!me?.locked;
+  const editable = planning && !locked;
+
+  const [slot, setSlot] = useState(0);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+
+  // New turn: reset the draft and start at the first slot.
+  useEffect(() => {
+    setDraft(null);
+    setSlot(0);
+    if (m.phase === "planning") sfx.play("phase");
+    else if (m.phase === "resolution" && m.lastReport?.battles.some((b) => b.captor !== null))
+      sfx.play("capture");
+  }, [m.turn, m.phase, m.lastReport]);
+
+  const remaining = useRemaining(m.phaseEndsAt);
+  const total = m.phaseEndsAt - m.phaseStartedAt;
+  const lastTick = useRef(0);
+  useEffect(() => {
+    const s = Math.ceil(remaining / 1000);
+    if (m.phase === "planning" && s <= 5 && s > 0 && s !== lastTick.current) {
+      lastTick.current = s;
+      sfx.play("tick");
+    }
+  }, [remaining, m.phase]);
+
+  // ── candidates for the draft, from the same rules the server uses ──────────────────────────
+  const withSlot = (o: Order): OrderSlots => {
+    const next = slots.slice();
+    next[slot] = o;
+    return next;
+  };
+  const fits = (o: Order) => mySeat !== null && checkOrders(board, mySeat, withSlot(o)).ok;
+
+  /** For a target, the best source the player owns next to it (most troops it can still send). */
+  const bestSource = (
+    kind: "conquer" | "attack",
+    to: number,
+    prefer?: number | null,
+  ): { from: number; max: number } | null => {
+    if (mySeat === null) return null;
+    const options = layout.adjacency[to]!.filter((x) => m.territories[x]!.owner === mySeat);
+    let best: { from: number; max: number } | null = null;
+    for (const from of options) {
+      const max =
+        kind === "conquer"
+          ? fits({ kind, from, to })
+            ? 1
+            : 0
+          : maxCount(board, mySeat, slots, slot, { kind, from, to, count: 1 });
+      if (max <= 0) continue;
+      if (from === prefer) return { from, max };
+      if (!best || max > best.max) best = { from, max };
+    }
+    return best;
+  };
+
+  const targets = useMemo(() => {
+    if (!draft || mySeat === null || !editable) return null;
+    const ids = new Set<number>();
+    if (draft.kind === "fortify") {
+      for (const id of validTargets(board, mySeat, "fortify"))
+        if (fits({ kind: "fortify", at: id })) ids.add(id);
+    } else if (draft.kind === "reinforce") {
+      if (draft.from === null) {
+        for (const id of validTargets(board, mySeat, "reinforce"))
+          if (
+            validTargets(board, mySeat, "reinforce", id).some(
+              (to) => maxCount(board, mySeat, slots, slot, { kind: "reinforce", from: id, to, count: 1 }) > 0,
+            )
+          )
+            ids.add(id);
+      } else {
+        for (const to of validTargets(board, mySeat, "reinforce", draft.from))
+          if (maxCount(board, mySeat, slots, slot, { kind: "reinforce", from: draft.from, to, count: 1 }) > 0)
+            ids.add(to);
+      }
+    } else {
+      for (const id of validTargets(board, mySeat, draft.kind)) if (bestSource(draft.kind, id)) ids.add(id);
+    }
+    return ids;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft?.kind, draft?.from, board, mySeat, slots, slot, editable]);
+
+  /** The order the draft describes right now, or null if it's incomplete. */
+  const pending: Order | null = useMemo(() => {
+    if (!draft || draft.to === null) return null;
+    if (draft.kind === "fortify") return { kind: "fortify", at: draft.to };
+    if (draft.kind === "reinforce")
+      return draft.from === null
+        ? null
+        : { kind: "reinforce", from: draft.from, to: draft.to, count: draft.count };
+    const src = bestSource(draft.kind, draft.to, draft.from);
+    if (!src) return null;
+    return draft.kind === "conquer"
+      ? { kind: "conquer", from: src.from, to: draft.to }
+      : { kind: "attack", from: src.from, to: draft.to, count: Math.min(draft.count, src.max) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft, board, slots, slot]);
+
+  const pendingMax = useMemo(() => {
+    if (!pending || mySeat === null || (pending.kind !== "attack" && pending.kind !== "reinforce")) return 0;
+    return maxCount(board, mySeat, slots, slot, pending);
+  }, [pending, board, mySeat, slots, slot]);
+
+  // ── interactions ────────────────────────────────────────────────────────────────────────────
+  const pickCommand = (kind: OrderKind) => {
+    if (!editable) return;
+    sfx.play("select");
+    setDraft({ kind, from: null, to: null, count: 8 });
+  };
+
+  const onTileTap = (id: number) => {
+    if (!draft || !editable || mySeat === null) return;
+    if (draft.kind === "reinforce") {
+      if (draft.from === null || id === draft.from) {
+        if (targets?.has(id) && draft.from === null) {
+          sfx.play("tap");
+          setDraft({ ...draft, from: id, to: null });
+        } else if (id === draft.from) setDraft({ ...draft, from: null, to: null });
+        return;
+      }
+      if (targets?.has(id)) {
+        sfx.play("tap");
+        const max = maxCount(board, mySeat, slots, slot, {
+          kind: "reinforce",
+          from: draft.from,
+          to: id,
+          count: 1,
+        });
+        setDraft({ ...draft, to: id, count: max });
+      }
+      return;
+    }
+    if (targets?.has(id)) {
+      sfx.play("tap");
+      const src = draft.kind === "fortify" ? null : bestSource(draft.kind, id);
+      setDraft({ ...draft, to: id, from: src?.from ?? null, count: src?.max ?? 1 });
+      return;
+    }
+    // Tapping one of your own territories next to the chosen target switches the source.
+    if (
+      (draft.kind === "attack" || draft.kind === "conquer") &&
+      draft.to !== null &&
+      m.territories[id]!.owner === mySeat
+    ) {
+      const src = bestSource(draft.kind, draft.to, id);
+      if (src && src.from === id) setDraft({ ...draft, from: id, count: src.max });
+    }
+  };
+
+  const confirm = () => {
+    if (!pending || !fits(pending)) return;
+    sfx.play(pending.kind === "fortify" ? "fortify" : "select");
+    send({ t: "order", slot, order: pending });
+    setDraft(null);
+    const nextEmpty = [0, 1, 2].find((i) => i !== slot && !slots[i]);
+    if (nextEmpty !== undefined) setSlot(nextEmpty);
+  };
+
+  const editSlot = (i: number) => {
+    if (!editable) return;
+    setSlot(i);
+    const o = slots[i];
+    if (!o) return setDraft(null);
+    if (o.kind === "fortify") setDraft({ kind: "fortify", from: null, to: o.at, count: 1 });
+    else setDraft({ kind: o.kind, from: o.from, to: o.to, count: "count" in o ? o.count : 1 });
+  };
+
+  const clearSlot = (i: number) => {
+    if (!editable) return;
+    sfx.play("unlock");
+    send({ t: "order", slot: i, order: null });
+    if (i === slot) setDraft(null);
+  };
+
+  const toggleLock = () => {
+    if (!planning) return;
+    sfx.play(locked ? "unlock" : "lock");
+    setDraft(null);
+    send({ t: "lock", locked: !locked });
+  };
+
+  // ── map decorations ─────────────────────────────────────────────────────────────────────────
+  const resolving = m.phase !== "planning";
+  const report = resolving ? m.lastReport : null;
+
+  const pins: MapPin[] = [];
+  const arrows: MapArrow[] = [];
+  const myShields = new Set<number>();
+  if (!resolving) {
+    slots.forEach((o, i) => {
+      if (!o) return;
+      const label = String(i + 1);
+      if (o.kind === "fortify") {
+        myShields.add(o.at);
+        pins.push({ id: o.at, text: label, tone: "fortify" });
+      } else arrows.push({ from: o.from, to: o.to, tone: o.kind, label });
+    });
+    if (pending && pending.kind !== "fortify")
+      arrows.push({ from: pending.from, to: pending.to, tone: pending.kind });
+  } else if (report) {
+    for (const b of report.battles) {
+      for (const side of b.sides)
+        for (const from of side.from) arrows.push({ from, to: b.target, tone: "attack" });
+      pins.push({
+        id: b.target,
+        text: b.captor !== null ? "Taken" : "Held",
+        tone: b.captor !== null ? "capture" : "hold",
+      });
+    }
+    for (const c of report.conquests)
+      pins.push({ id: c.target, text: c.winner !== null ? "New" : "Standoff", tone: "conquer" });
+    for (const r of report.reinforcements) arrows.push({ from: r.from, to: r.to, tone: "reinforce" });
+  }
+
+  const marked = new Set<number>();
+  if (draft?.kind === "reinforce" && draft.from !== null) marked.add(draft.from);
+  if (pending && pending.kind !== "fortify") marked.add(pending.from);
+
+  const q = mySeat !== null ? qualification(board, mySeat) : null;
+  const lockedCount = m.seats.filter((s) => s.status === "active" && s.locked).length;
+  const activeCount = m.seats.filter((s) => s.status === "active").length;
+  const placed = slots.filter(Boolean).length;
+
+  return (
+    <div className="play">
+      <header className="play-top">
+        <div className="brand brand--sm">
+          <span className="brand-mark" aria-hidden="true" />
+          CONFLUENCE
+        </div>
+        <div className="play-turn">
+          Turn <b>{m.turn}</b>
+          <span className="muted">/{m.totalTurns}</span>
+        </div>
+        <div className={`play-phase play-phase--${m.phase}`}>
+          <Ring
+            fraction={total > 0 ? remaining / total : 0}
+            size={34}
+            stroke={4}
+            color={
+              m.phase === "planning" ? (remaining < 5000 ? "var(--danger)" : "var(--sky-500)") : "var(--sun)"
+            }
+          >
+            {Math.ceil(remaining / 1000)}
+          </Ring>
+          <span>
+            {m.phase === "planning"
+              ? "Planning"
+              : m.phase === "resolution"
+                ? "Results of the turn"
+                : "Match over"}
+          </span>
+        </div>
+        <div className="play-top__right">
+          <span className="play-locks" title="Players who have locked their orders">
+            <Lock size={14} /> {lockedCount}/{activeCount}
+          </span>
+          <SoundToggle />
+          <Btn
+            className="btn btn--ghost btn--sm"
+            onClick={() => setConfirmLeave(true)}
+            aria-label="Leave match"
+          >
+            <LogOut size={16} />
+          </Btn>
+        </div>
+      </header>
+
+      <div className="play-body">
+        <section className="play-map">
+          <HexMap
+            layout={layout}
+            territories={m.territories}
+            seats={seats}
+            fortified={resolving ? new Set(report?.fortified ?? []) : myShields}
+            highlight={targets ? { ids: targets, tone: draft!.kind } : null}
+            dimOthers={!!draft}
+            selected={draft?.to ?? null}
+            marked={marked}
+            focusSeat={mySeat}
+            pins={pins}
+            arrows={arrows}
+            onTileTap={onTileTap}
+          />
+          {draft && editable && (
+            <div className="play-hint">
+              {draft.kind === "reinforce" && draft.from === null
+                ? "Tap one of your highlighted territories to move troops from."
+                : draft.to === null
+                  ? `Tap a highlighted territory to ${COMMAND_LABEL[draft.kind].toLowerCase()}.`
+                  : draft.kind === "attack" || draft.kind === "conquer"
+                    ? "Tap another of your territories next to the target to send from there instead."
+                    : null}
+              {targets && targets.size === 0 && <b> No valid targets for this command right now.</b>}
+            </div>
+          )}
+        </section>
+
+        <aside className="play-side">
+          {resolving ? (
+            <TurnReportPanel m={m} layout={layout} />
+          ) : (
+            <section className="card orders">
+              <div className="card-head">
+                <h3>Your orders</h3>
+                <span className="muted tiny">{placed}/3 placed · unused orders are fine</span>
+              </div>
+              <ol className="slots">
+                {slots.map((o, i) => (
+                  <li
+                    key={i}
+                    className={`slot${i === slot && editable ? " is-active" : ""}${o ? " is-filled" : ""}`}
+                    onClick={() => editSlot(i)}
+                  >
+                    <span className="slot__n">{i + 1}</span>
+                    {o ? (
+                      <>
+                        <span className={`slot__icon tone-${o.kind}`}>
+                          {(() => {
+                            const I = ICON[o.kind];
+                            return <I size={15} />;
+                          })()}
+                        </span>
+                        <span className="slot__text">{describeOrder(o, layout, m.seats)}</span>
+                        {editable && (
+                          <button
+                            type="button"
+                            className="slot__x"
+                            aria-label={`Clear order ${i + 1}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              clearSlot(i);
+                            }}
+                          >
+                            <X size={14} />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <span className="slot__text muted">
+                        {i === slot && editable ? "Choose a command below" : "Empty: holds"}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+
+              {editable && (
+                <>
+                  <div className="commands" role="group" aria-label="Commands">
+                    {COMMANDS.map((k) => {
+                      const I = ICON[k];
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          className={`cmd tone-${k}${draft?.kind === k ? " is-on" : ""}`}
+                          onClick={() => pickCommand(k)}
+                        >
+                          <I size={18} />
+                          {COMMAND_LABEL[k]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {draft && <p className="muted small">{COMMAND_HINT[draft.kind]}</p>}
+                  {draft && pending && (
+                    <Preview
+                      order={pending}
+                      max={pendingMax}
+                      m={m}
+                      layout={layout}
+                      onCount={(c) => setDraft({ ...draft, count: c })}
+                      onConfirm={confirm}
+                      onCancel={() => setDraft(null)}
+                    />
+                  )}
+                </>
+              )}
+
+              {planning && (
+                <Btn
+                  className={`btn btn--block ${locked ? "btn--ghost" : "btn--primary"}`}
+                  sound={null}
+                  onClick={toggleLock}
+                >
+                  {locked ? (
+                    <>
+                      <Unlock size={18} /> Unlock to change orders
+                    </>
+                  ) : (
+                    <>
+                      <Lock size={18} /> Lock orders ({placed}/3)
+                    </>
+                  )}
+                </Btn>
+              )}
+              {locked && (
+                <p className="muted tiny center">
+                  Locked. The turn resolves when everyone has locked, or when time runs out.
+                </p>
+              )}
+              {!planning && me && m.seats[me.seat]?.status === "departed" && (
+                <p className="muted">You left this match.</p>
+              )}
+            </section>
+          )}
+
+          {q && (
+            <section className="card core-card">
+              <h3>
+                <Crosshair size={16} /> Road to the CORE
+              </h3>
+              <div className="qual">
+                <span className={q.territories >= q.needed ? "ok" : ""}>
+                  {q.territories}/{q.needed} territories
+                </span>
+                <span className={q.routeConnected ? "ok" : ""}>
+                  {q.routeConnected ? "Route to a Gate connected" : "No connected route to a Gate"}
+                </span>
+              </div>
+              <p className="muted tiny">
+                {q.qualified
+                  ? "You may attack the CORE from a Gate you own. Its guardian has 6, so send at least 7."
+                  : "Qualify with 9 territories and an unbroken chain from your Home Base to a Gate."}
+              </p>
+            </section>
+          )}
+
+          <Roster seats={m.seats} you={mySeat} planning={m.phase === "planning"} />
+        </aside>
+      </div>
+
+      <Modal open={confirmLeave} label="Leave match" onClose={() => setConfirmLeave(false)}>
+        <div className="closed-modal">
+          <h2>Leave the match?</h2>
+          <p className="muted">
+            You can't come back to this match. Your territory (except your Home Base) becomes neutral.
+          </p>
+          <div className="row-gap">
+            <Btn className="btn btn--ghost" onClick={() => setConfirmLeave(false)}>
+              Stay
+            </Btn>
+            <Btn className="btn btn--danger" onClick={onLeave}>
+              <LogOut size={18} /> Leave
+            </Btn>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+function Preview({
+  order,
+  max,
+  m,
+  layout,
+  onCount,
+  onConfirm,
+  onCancel,
+}: {
+  order: Order;
+  max: number;
+  m: MatchView;
+  layout: ReturnType<typeof getLayout>;
+  onCount: (n: number) => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const name = (id: number) => tileName(layout, id, m.seats);
+  let body: React.ReactNode;
+  switch (order.kind) {
+    case "fortify":
+      body = (
+        <p>
+          <b>Fortify {name(order.at)}</b>: +2 defence this turn.
+        </p>
+      );
+      break;
+    case "conquer":
+      body = (
+        <p>
+          <b>Conquer {name(order.to)}</b>: 1 troop moves in from {name(order.from)}. If someone else conquers
+          it at the same time, both are turned back.
+        </p>
+      );
+      break;
+    case "reinforce":
+      body = (
+        <p>
+          <b>Move troops</b> from {name(order.from)} ({m.territories[order.from]!.troops}) to {name(order.to)}{" "}
+          ({m.territories[order.to]!.troops}). They arrive before any battle.
+        </p>
+      );
+      break;
+    case "attack": {
+      const t = m.territories[order.to]!;
+      const o = battleOutlook(order.count, t.troops);
+      const guardian = order.to === layout.coreId && t.owner === null;
+      body = (
+        <>
+          <p>
+            <b>Attack {name(order.to)}</b> from {name(order.from)} ({available(m.territories[order.from]!)}{" "}
+            can leave now).
+          </p>
+          <ul className="outlook">
+            <li>{guardian ? `Against the guardian: ${o.open}` : `If not fortified: ${o.open}`}</li>
+            {!guardian && <li>If fortified: {o.shielded}</li>}
+            <li className="muted">
+              Other players may attack the same territory; rival attacks never combine.
+            </li>
+          </ul>
+        </>
+      );
+      break;
+    }
+  }
+  const hasCount = order.kind === "attack" || order.kind === "reinforce";
+  return (
+    <motion.div className="preview" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
+      {body}
+      {hasCount && (
+        <div className="stepper" role="group" aria-label="Troops">
+          <button
+            type="button"
+            onClick={() => onCount(Math.max(1, order.count - 1))}
+            disabled={order.count <= 1}
+            aria-label="Fewer troops"
+          >
+            −
+          </button>
+          <span>
+            <b>{order.count}</b> troops <span className="muted">(max {max})</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => onCount(Math.min(max, order.count + 1))}
+            disabled={order.count >= max}
+            aria-label="More troops"
+          >
+            +
+          </button>
+        </div>
+      )}
+      <div className="row-gap">
+        <Btn className="btn btn--ghost btn--sm" onClick={onCancel}>
+          Cancel
+        </Btn>
+        <Btn
+          className="btn btn--sky btn--sm"
+          sound={null}
+          onClick={onConfirm}
+          disabled={hasCount && max === 0}
+        >
+          <Check size={16} /> Confirm order
+        </Btn>
+      </div>
+    </motion.div>
+  );
+}
+
+function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeof getLayout> }) {
+  const r = m.lastReport;
+  const name = (id: number) => tileName(layout, id, m.seats);
+  if (!r) return null;
+  const mine = m.me ? r.dropped.filter((d) => d.seat === m.me!.seat) : [];
+  const conquered = r.conquests.filter((c) => c.winner !== null);
+  const standoffs = r.conquests.filter((c) => c.winner === null);
+  return (
+    <section className="card report">
+      <h3>Turn {m.turn} results</h3>
+      <AnimatePresence>
+        <ul className="report-list">
+          {r.battles.map((b, i) => (
+            <motion.li
+              key={`b${i}`}
+              initial={{ opacity: 0, x: 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.15 * i }}
+            >
+              <Swords size={14} /> {describeBattle(b, layout, m.seats)}
+            </motion.li>
+          ))}
+          {conquered.length > 0 && (
+            <li>
+              <Flag size={14} /> {conquered.length} territor{conquered.length === 1 ? "y" : "ies"} conquered:{" "}
+              {conquered.map((c) => `${m.seats[c.winner!]?.name} took ${name(c.target)}`).join("; ")}.
+            </li>
+          )}
+          {standoffs.map((c, i) => (
+            <li key={`s${i}`}>
+              <Flag size={14} /> Standoff at {name(c.target)}:{" "}
+              {c.seats.map((s) => m.seats[s]?.name).join(" and ")} both turned back.
+            </li>
+          ))}
+          {r.fortified.length > 0 && (
+            <li>
+              <Shield size={14} /> {r.fortified.length} territor
+              {r.fortified.length === 1 ? "y was" : "ies were"} fortified.
+            </li>
+          )}
+          {r.reinforcements.length > 0 && (
+            <li>
+              <MoveRight size={14} /> {r.reinforcements.length} reinforcement
+              {r.reinforcements.length === 1 ? "" : "s"} moved.
+            </li>
+          )}
+          {r.battles.length === 0 && conquered.length === 0 && standoffs.length === 0 && (
+            <li className="muted">A quiet turn: no battles.</li>
+          )}
+          {mine.map((d, i) => (
+            <li key={`d${i}`} className="warn">
+              Your order {d.slot + 1} was dropped: {d.reason}
+            </li>
+          ))}
+        </ul>
+      </AnimatePresence>
+      <p className="muted tiny">Territories grew their troops. The next planning turn starts shortly.</p>
+    </section>
+  );
+}
+
+function Roster({ seats, you, planning }: { seats: SeatView[]; you: number | null; planning: boolean }) {
+  const order = [...seats].sort((a, b) => b.territories - a.territories || b.troops - a.troops);
+  return (
+    <section className="card roster-card">
+      <h3>Players</h3>
+      <ul className="roster-list">
+        {order.map((s) => (
+          <li key={s.seat} className={s.status === "departed" ? "is-gone" : ""}>
+            <Avatar color={s.color} emblem={s.emblem} size={30} />
+            <span className="roster-name">
+              {s.name}
+              {s.seat === you && <span className="muted"> (you)</span>}
+              {s.status === "departed" ? (
+                <span className="muted tiny"> left</span>
+              ) : !s.connected ? (
+                <span className="tag-off">
+                  <WifiOff size={12} /> reconnecting
+                </span>
+              ) : null}
+            </span>
+            <span className="roster-stat" title="Territories">
+              <Flag size={12} /> {s.territories}
+            </span>
+            <span className="roster-stat" title="Total troops">
+              {s.troops}
+            </span>
+            <span
+              className={`roster-lock${planning && s.locked ? " on" : ""}`}
+              title={s.locked ? "Locked" : "Planning"}
+            >
+              {planning && s.locked ? <Lock size={13} /> : <span className="dots" />}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

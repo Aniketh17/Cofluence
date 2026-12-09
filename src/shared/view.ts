@@ -1,21 +1,17 @@
 /**
- * Per-player views. The server builds one of these for each connected player.
- * Private data (secret objective, own pending action, own PACT proposals) is only ever placed
- * in the view of the player it belongs to.
+ * Per-player views. The server builds one for each connected player.
+ *
+ * Privacy rule: a player's orders are placed only in that player's own view (`me.orders`).
+ * Other players see only whether a rival has locked. Orders become public only through the
+ * turn report, after the turn has been resolved.
  */
-import type { ColorId, EmblemId, EventId, MatchConfig, ObjectiveId } from "../domain/constants.ts";
-import type {
-  AcceptedPact,
-  ActionSlot,
-  MatchResults,
-  ObjectiveProgress,
-  PactProposal,
-  Phase,
-  PlayerId,
-  Presence,
-  ResolutionStep,
-  ScoringSummary,
-} from "../domain/types.ts";
+import type { ColorId, EmblemId, MatchConfig } from "../domain/constants.ts";
+import type { GamePhase } from "../domain/conquest/game.ts";
+import type { OrderSlots } from "../domain/conquest/orders.ts";
+import type { TurnReport } from "../domain/conquest/resolve.ts";
+import type { Territory } from "../domain/conquest/targets.ts";
+
+export type PlayerId = string;
 
 export interface MemberView {
   id: PlayerId;
@@ -29,51 +25,58 @@ export interface MemberView {
   joinedAt: number;
 }
 
-export interface PublicPlayerView {
+export interface SeatView {
+  seat: number;
   id: PlayerId;
   name: string;
   color: ColorId;
   emblem: EmblemId;
-  seat: number;
-  reserve: number;
-  influence: number;
   status: "active" | "departed";
-  beaconStreak: number;
+  /** Public: whether this player has locked their orders this turn (never what they are). */
   locked: boolean;
-  hasObjective: boolean;
   connected: boolean;
   graceUntil: number | null;
-}
-
-export interface PrivateMatchView {
-  objectiveOptions: [ObjectiveId, ObjectiveId];
-  objective: ObjectiveId | null;
-  objectiveAuto: boolean;
-  progress: ObjectiveProgress;
-  progressText: string | null;
-  recovery: boolean;
-  action: ActionSlot | null;
-  proposalSent: boolean;
+  territories: number;
+  troops: number;
 }
 
 export interface MatchView {
-  round: number;
-  totalRounds: number;
-  phase: Phase;
+  /** Number of seats: selects the board layout. */
+  players: number;
+  turn: number;
+  totalTurns: number;
+  phase: GamePhase;
   phaseStartedAt: number;
   phaseEndsAt: number;
-  event: EventId | null;
-  pastEvents: EventId[];
-  presence: Presence;
-  players: PublicPlayerView[];
-  priorityOrder: PlayerId[];
-  pacts: AcceptedPact[];
-  /** only proposals the viewer sent or received */
-  proposals: PactProposal[];
-  lowestAtRoundStart: PlayerId[];
-  lastSteps: ResolutionStep[] | null;
-  lastScoring: ScoringSummary | null;
-  me: PrivateMatchView | null;
+  territories: Territory[];
+  seats: SeatView[];
+  /** Public after resolution: what happened last turn, and the board it started from. */
+  lastReport: TurnReport | null;
+  lastBoard: Territory[] | null;
+  /** Only the viewer's own private data. */
+  me: { seat: number; orders: OrderSlots; locked: boolean } | null;
+}
+
+export interface StandingView {
+  seat: number;
+  id: PlayerId;
+  name: string;
+  color: ColorId;
+  emblem: EmblemId;
+  territories: number;
+  troops: number;
+  holdsCore: boolean;
+  departed: boolean;
+  rank: number;
+}
+
+export interface MatchResults {
+  players: number;
+  turnsPlayed: number;
+  totalTurns: number;
+  endReason: "turns" | "players";
+  standings: StandingView[];
+  board: Territory[];
 }
 
 export interface RematchView {

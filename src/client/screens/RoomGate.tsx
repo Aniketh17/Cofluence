@@ -16,10 +16,10 @@ import {
 } from "../lib/session.ts";
 import { useRoom } from "../lib/useRoom.ts";
 import { cleanName, type RoomInfo } from "../../shared/protocol.ts";
-import { QUICK_MESSAGES } from "../../domain/constants.ts";
+import { MAX_PLAYERS, QUICK_MESSAGES } from "../../domain/constants.ts";
 import type { Route } from "../App.tsx";
 import { Lobby } from "./Lobby.tsx";
-import { Game } from "../game/Game.tsx";
+import { HexGame } from "../play/HexGame.tsx";
 import { Results } from "./Results.tsx";
 import { sfx } from "../lib/sfx.ts";
 
@@ -182,7 +182,7 @@ function JoinRoom({
               <div className="form-error" role="alert">
                 {info.stage !== "lobby"
                   ? "This room is in a match right now. Ask the host to invite you after it ends."
-                  : "This room is full (8 players)."}
+                  : `This room is full (${MAX_PLAYERS} players).`}
               </div>
             ) : (
               <>
@@ -292,7 +292,7 @@ function RoomScreen({
     body = <Lobby view={view} send={conn.send} onLeave={leave} onHowTo={onHowTo} />;
   } else if (view.stage === "match" && view.match) {
     key = "match";
-    body = <Game view={view} send={conn.send} onLeave={leave} onHowTo={onHowTo} quick={quick} />;
+    body = <HexGame view={view} send={conn.send} onLeave={leave} />;
   } else {
     key = "results";
     body = <Results view={view} results={results} send={conn.send} onLeave={leave} />;

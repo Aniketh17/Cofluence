@@ -47,6 +47,29 @@ export const TONE_COLOR: Record<HighlightTone, string> = {
   inspect: "#ffffff",
 };
 
+export interface MapPin {
+  id: number;
+  text: string;
+  tone: HighlightTone | "capture" | "hold";
+}
+
+export interface MapArrow {
+  from: number;
+  to: number;
+  tone: HighlightTone;
+  label?: string;
+}
+
+const PIN_COLOR: Record<MapPin["tone"], string> = {
+  conquer: "#16a34a",
+  attack: "#e11d48",
+  fortify: "#1d6fe0",
+  reinforce: "#d97706",
+  inspect: "#56698f",
+  capture: "#7c3aed",
+  hold: "#0f766e",
+};
+
 export interface HexMapProps {
   layout: BoardLayout;
   territories: readonly Territory[];
@@ -64,6 +87,10 @@ export interface HexMapProps {
   coreHold?: { seat: number; hold: number } | null;
   focusSeat?: number | null;
   showIds?: boolean;
+  /** Small labelled markers drawn above tiles (e.g. the player's numbered orders). */
+  pins?: readonly MapPin[];
+  /** Arrows from one tile to another (e.g. planned moves, or last turn's attacks). */
+  arrows?: readonly MapArrow[];
   onTileTap?: (id: number) => void;
   onTileHover?: (id: number | null) => void;
 }
@@ -158,7 +185,7 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
   const drag = useRef<{ moved: boolean; pinch: number | null }>({ moved: false, pinch: null });
 
   const onPointerDown = (e: React.PointerEvent) => {
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    // No pointer capture yet: capturing on press would retarget the click away from the tile.
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 1) drag.current = { moved: false, pinch: null };
     if (pointers.current.size === 2) {
@@ -183,6 +210,7 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
     const dx = cur.x - prev.x;
     const dy = cur.y - prev.y;
     if (!drag.current.moved && Math.hypot(dx, dy) < 3) return;
+    if (!drag.current.moved) (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     drag.current.moved = true;
     setCam((c) => (c ? { ...c, x: c.x + dx, y: c.y + dy } : c));
   };
@@ -282,6 +310,52 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
                 onHover={props.onTileHover}
               />
             ))}
+            {props.arrows?.map((a, i) => (
+              <Arrow
+                key={`a${i}`}
+                from={centers[a.from]!}
+                to={centers[a.to]!}
+                tone={a.tone}
+                label={a.label}
+              />
+            ))}
+            {props.pins?.map((p, i) => {
+              const [x, y] = centers[p.id]!;
+              const same = props.pins!.slice(0, i).filter((q) => q.id === p.id).length;
+              return (
+                <g
+                  key={`p${i}`}
+                  transform={`translate(${(x - HEX * 0.42 + same * 17).toFixed(1)} ${(y - HEX * 0.95).toFixed(1)})`}
+                  className="pin"
+                  pointerEvents="none"
+                >
+                  <rect
+                    x={-8.5}
+                    y={-8.5}
+                    width={17 + Math.max(0, p.text.length - 2) * 5}
+                    height={17}
+                    rx={8.5}
+                    fill="#ffffff"
+                  />
+                  <rect
+                    x={-7}
+                    y={-7}
+                    width={14 + Math.max(0, p.text.length - 2) * 5}
+                    height={14}
+                    rx={7}
+                    fill={PIN_COLOR[p.tone]}
+                  />
+                  <text
+                    x={Math.max(0, p.text.length - 2) * 2.5}
+                    y={3.4}
+                    textAnchor="middle"
+                    className="pin__t"
+                  >
+                    {p.text}
+                  </text>
+                </g>
+              );
+            })}
           </g>
         )}
       </svg>
@@ -582,6 +656,51 @@ const HexTile = memo(function HexTile(p: TileProps) {
     </g>
   );
 });
+
+function Arrow({ from, to, tone, label }: { from: Pt; to: Pt; tone: HighlightTone; label?: string }) {
+  const a = lerp(from, to, 0.18);
+  const b = lerp(from, to, 0.8);
+  const mid = lerp(a, b, 0.5);
+  const lift = Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.28 + 8;
+  const c: Pt = [mid[0], mid[1] - lift];
+  const ang = Math.atan2(b[1] - c[1], b[0] - c[0]);
+  const head = (r: number, d: number): Pt => [b[0] + Math.cos(ang + r) * d, b[1] + Math.sin(ang + r) * d];
+  const color = TONE_COLOR[tone];
+  return (
+    <g className="arrow" pointerEvents="none">
+      <path
+        d={`M${a[0]},${a[1]} Q${c[0]},${c[1]} ${b[0]},${b[1]}`}
+        fill="none"
+        stroke="#ffffff"
+        strokeWidth={6}
+        strokeLinecap="round"
+      />
+      <path
+        d={`M${a[0]},${a[1]} Q${c[0]},${c[1]} ${b[0]},${b[1]}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={3.2}
+        strokeLinecap="round"
+        className="arrow__line"
+      />
+      <polygon
+        points={pts([b, head(Math.PI - 0.45, 10), head(Math.PI + 0.45, 10)])}
+        fill={color}
+        stroke="#ffffff"
+        strokeWidth={1.2}
+      />
+      {label && (
+        <g transform={`translate(${c[0].toFixed(1)} ${(c[1] + lift * 0.45).toFixed(1)})`}>
+          <circle r={8.5} fill="#ffffff" />
+          <circle r={7} fill={color} />
+          <text y={3.4} textAnchor="middle" className="pin__t">
+            {label}
+          </text>
+        </g>
+      )}
+    </g>
+  );
+}
 
 function Banner({ seat }: { seat: SeatStyle }) {
   const x = -HEX * 0.5;

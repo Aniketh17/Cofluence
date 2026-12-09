@@ -17,14 +17,13 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "simulate": "node --experimental-strip-types scripts/simulate.ts",
     "e2e": "node --experimental-strip-types scripts/e2e.ts",
     "e2e:server": "wrangler dev --port 8788 --var TIME_SCALE:0.08 --persist-to .wrangler/e2e",
-    "qa:visual": "node scripts/play.mjs .qa 3",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build",
     "deploy": "vite build && wrangler deploy",
     "dev:api": "wrangler dev --port 8787",
-    "dev:web": "vite"
+    "dev:web": "vite",
+    "qa:lab": "node scripts/lab-shots.mjs"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",

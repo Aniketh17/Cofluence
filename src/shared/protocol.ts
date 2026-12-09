@@ -7,18 +7,16 @@ import {
   EMBLEM_IDS,
   MATCH_CONFIGS,
   NAME_MAX,
-  OBJECTIVE_IDS,
   QUICK_MESSAGES,
   type ColorId,
   type EmblemId,
   type MatchConfig,
-  type ObjectiveId,
 } from "../domain/constants.ts";
-import { isValidNode } from "../domain/board.ts";
-import type { ActionCommand, MatchResults, NodeId, PlayerId } from "../domain/types.ts";
-import type { RoomView } from "./view.ts";
+import { ORDER_SLOTS, parseOrder, type Order } from "../domain/conquest/orders.ts";
+import type { MatchResults, PlayerId, RoomView } from "./view.ts";
 
-export const PROTOCOL_VERSION = 1;
+/** v2: hex conquest. A v1 (nine-node) client is refused rather than misunderstood. */
+export const PROTOCOL_VERSION = 2;
 
 export type ClientCommand =
   | { t: "auth"; token: string }
@@ -26,12 +24,9 @@ export type ClientCommand =
   | { t: "ready"; ready: boolean }
   | { t: "config"; config: MatchConfig }
   | { t: "start" }
-  | { t: "objective"; objective: ObjectiveId }
-  | { t: "pact.propose"; to: PlayerId; node: NodeId }
-  | { t: "pact.respond"; id: string; accept: boolean }
-  | { t: "pact.cancel"; id: string }
   | { t: "quick"; msg: number; to: PlayerId | null }
-  | { t: "action"; action: ActionCommand | null }
+  /** Place, replace or clear (order: null) one of the player's three order slots. */
+  | { t: "order"; slot: number; order: Order | null }
   | { t: "lock"; locked: boolean }
   | { t: "rematch"; yes: boolean }
   | { t: "leave" };
@@ -62,32 +57,6 @@ export function cleanName(raw: unknown): string | null {
 
 export const isColor = (x: unknown): x is ColorId => COLOR_IDS.includes(x as ColorId);
 export const isEmblem = (x: unknown): x is EmblemId => EMBLEM_IDS.includes(x as EmblemId);
-
-function parseAction(a: unknown): ActionCommand | null | undefined {
-  if (a === null) return null;
-  if (!a || typeof a !== "object") return undefined;
-  const o = a as Record<string, unknown>;
-  switch (o.kind) {
-    case "expand":
-      return isValidNode(o.to) ? { kind: "expand", to: o.to } : undefined;
-    case "shift":
-      return isValidNode(o.from) &&
-        isValidNode(o.to) &&
-        Number.isInteger(o.count) &&
-        (o.count as number) >= 1 &&
-        (o.count as number) <= 3
-        ? { kind: "shift", from: o.from, to: o.to, count: o.count as number }
-        : undefined;
-    case "disrupt":
-      return isValidNode(o.node) && isId(o.target)
-        ? { kind: "disrupt", node: o.node, target: o.target }
-        : undefined;
-    case "fortify":
-      return isValidNode(o.node) ? { kind: "fortify", node: o.node } : undefined;
-    default:
-      return undefined;
-  }
-}
 
 /** Returns a validated command or null. Unknown fields are dropped. */
 export function parseClientMessage(raw: unknown): ClientEnvelope | null {
@@ -121,18 +90,6 @@ export function parseClientMessage(raw: unknown): ClientEnvelope | null {
         : null;
     case "start":
       return { ...env, t: "start" };
-    case "objective":
-      return OBJECTIVE_IDS.includes(o.objective as ObjectiveId)
-        ? { ...env, t: "objective", objective: o.objective as ObjectiveId }
-        : null;
-    case "pact.propose":
-      return isId(o.to) && isValidNode(o.node) ? { ...env, t: "pact.propose", to: o.to, node: o.node } : null;
-    case "pact.respond":
-      return isId(o.id) && isBool(o.accept)
-        ? { ...env, t: "pact.respond", id: o.id, accept: o.accept }
-        : null;
-    case "pact.cancel":
-      return isId(o.id) ? { ...env, t: "pact.cancel", id: o.id } : null;
     case "quick":
       return Number.isInteger(o.msg) &&
         (o.msg as number) >= 0 &&
@@ -140,9 +97,14 @@ export function parseClientMessage(raw: unknown): ClientEnvelope | null {
         (o.to === null || isId(o.to))
         ? { ...env, t: "quick", msg: o.msg as number, to: (o.to as string | null) ?? null }
         : null;
-    case "action": {
-      const a = parseAction(o.action);
-      return a === undefined ? null : { ...env, t: "action", action: a };
+    case "order": {
+      const order = parseOrder(o.order);
+      return order !== undefined &&
+        Number.isInteger(o.slot) &&
+        (o.slot as number) >= 0 &&
+        (o.slot as number) < ORDER_SLOTS
+        ? { ...env, t: "order", slot: o.slot as number, order }
+        : null;
     }
     case "lock":
       return isBool(o.locked) ? { ...env, t: "lock", locked: o.locked } : null;

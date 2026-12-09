@@ -1,0 +1,186 @@
+/**
+ * Orders and their validation (docs/SPEC.md §5–§6).
+ *
+ * Every order is checked against the START-OF-TURN board. The board never changes during
+ * planning, so an order set that is valid when placed is still valid at the deadline, and no
+ * player can gain anything by submitting earlier or later.
+ *
+ * Troop accounting, per territory T the player owns (I-10 in DECISIONS.md):
+ *   reinforceOut(T)                       ≤ troops(T) − 1            REINFORCE uses only troops that were there
+ *   reinforceOut(T) + attackOut(T)        ≤ troops(T) + reinforceIn(T) − 1
+ *   troops(T) − reinforceOut(T) + reinforceIn(T) ≤ 8                  the troop maximum
+ * where attackOut counts ATTACK troops and 1 per CONQUER. Own reinforcements may therefore feed an
+ * attack in the same turn (SPEC §7.1), but can never be passed on by another REINFORCE, so troops
+ * can't be chained further than one 3-step move per turn.
+ */
+import { MAX_TROOPS, qualification, validTargets, type BoardState } from "./targets.ts";
+
+export const ORDER_SLOTS = 3;
+
+export type Order =
+  | { kind: "conquer"; from: number; to: number }
+  | { kind: "attack"; from: number; to: number; count: number }
+  | { kind: "fortify"; at: number }
+  | { kind: "reinforce"; from: number; to: number; count: number };
+
+export type OrderKind = Order["kind"];
+export type OrderSlots = (Order | null)[];
+
+export const emptySlots = (): OrderSlots => Array.from({ length: ORDER_SLOTS }, () => null);
+
+export type OrderCheck = { ok: true } | { ok: false; slot: number; reason: string };
+
+const isCount = (n: unknown): n is number =>
+  Number.isInteger(n) && (n as number) >= 1 && (n as number) <= MAX_TROOPS;
+
+/** Checks one order on its own against the start-of-turn board. */
+export function checkSingle(board: BoardState, seat: number, order: Order): string | null {
+  const { layout, territories } = board;
+  const n = layout.tiles.length;
+  const inRange = (id: number) => Number.isInteger(id) && id >= 0 && id < n;
+  const owns = (id: number) => inRange(id) && territories[id]!.owner === seat;
+  const adjacent = (a: number, b: number) => layout.adjacency[a]!.includes(b);
+
+  switch (order.kind) {
+    case "fortify": {
+      if (!owns(order.at)) return "You can only fortify your own territory.";
+      if (layout.tiles[order.at]!.kind === "home")
+        return "Home Bases can't be attacked, so they can't be fortified.";
+      return null;
+    }
+    case "conquer": {
+      if (!inRange(order.to) || !owns(order.from)) return "CONQUER must start from your own territory.";
+      if (!adjacent(order.from, order.to)) return "CONQUER only reaches a neighbouring territory.";
+      const t = layout.tiles[order.to]!;
+      if (order.to === layout.coreId) return "The CORE can only be taken by ATTACK.";
+      if (t.kind === "home") return "Home Bases can't be conquered.";
+      if (territories[order.to]!.owner !== null) return "Only empty, neutral territory can be conquered.";
+      return null; // troop availability is checked with the whole set (checkOrders)
+    }
+    case "attack": {
+      if (!isCount(order.count)) return "Choose how many troops to send.";
+      if (!inRange(order.to) || !owns(order.from)) return "ATTACK must start from your own territory.";
+      if (!adjacent(order.from, order.to)) return "ATTACK only reaches a neighbouring territory.";
+      const tile = layout.tiles[order.to]!;
+      const owner = territories[order.to]!.owner;
+      if (tile.kind === "home") return "Home Bases can never be attacked.";
+      if (order.to === layout.coreId) {
+        if (owner === seat) return "You already hold the CORE.";
+        if (!qualification(board, seat).qualified)
+          return "You must qualify first: 9 territories and an unbroken route from your Home Base to a Gate.";
+        return null;
+      }
+      if (owner === null) return "That territory is neutral: use CONQUER.";
+      if (owner === seat) return "You already own that territory.";
+      return null;
+    }
+    case "reinforce": {
+      if (!isCount(order.count)) return "Choose how many troops to move.";
+      if (!owns(order.from)) return "REINFORCE must start from your own territory.";
+      if (order.from === order.to) return "Pick a different destination.";
+      if (!validTargets(board, seat, "reinforce", order.from).includes(order.to))
+        return "Troops can only move up to 3 steps through your own territory, to a territory below 8 troops.";
+      return null;
+    }
+  }
+}
+
+interface Flow {
+  rIn: number;
+  rOut: number;
+  aOut: number;
+}
+
+/** Validates a whole slot set: each order alone, then duplicates, then troop accounting. */
+export function checkOrders(board: BoardState, seat: number, slots: OrderSlots): OrderCheck {
+  if (slots.length !== ORDER_SLOTS) return { ok: false, slot: 0, reason: "Exactly three order slots." };
+  const flows = new Map<number, Flow>();
+  const flow = (id: number) => {
+    let f = flows.get(id);
+    if (!f) flows.set(id, (f = { rIn: 0, rOut: 0, aOut: 0 }));
+    return f;
+  };
+  const fortified = new Set<number>();
+  const conquered = new Set<number>();
+
+  for (let i = 0; i < slots.length; i++) {
+    const o = slots[i];
+    if (!o) continue;
+    const why = checkSingle(board, seat, o);
+    if (why) return { ok: false, slot: i, reason: why };
+    switch (o.kind) {
+      case "fortify":
+        if (fortified.has(o.at))
+          return { ok: false, slot: i, reason: "That territory is already fortified this turn." };
+        fortified.add(o.at);
+        break;
+      case "conquer":
+        if (conquered.has(o.to))
+          return { ok: false, slot: i, reason: "You already have a CONQUER order on that territory." };
+        conquered.add(o.to);
+        flow(o.from).aOut += 1;
+        break;
+      case "attack":
+        flow(o.from).aOut += o.count;
+        break;
+      case "reinforce":
+        flow(o.from).rOut += o.count;
+        flow(o.to).rIn += o.count;
+        break;
+    }
+    // Accounting is checked after every slot so the error points at the order that broke it.
+    for (const [id, f] of flows) {
+      const troops = board.territories[id]!.troops;
+      if (f.rOut > troops - 1)
+        return {
+          ok: false,
+          slot: i,
+          reason: `#${id} can only move ${Math.max(0, troops - 1)} of the troops it starts with.`,
+        };
+      if (f.rOut + f.aOut > troops + f.rIn - 1)
+        return { ok: false, slot: i, reason: `Not enough troops on #${id}: one must always stay behind.` };
+      if (troops - f.rOut + f.rIn > MAX_TROOPS)
+        return { ok: false, slot: i, reason: `#${id} would hold more than ${MAX_TROOPS} troops.` };
+    }
+  }
+  return { ok: true };
+}
+
+/** The largest count that keeps the slot set valid, for the planner's stepper. 0 if none fits. */
+export function maxCount(
+  board: BoardState,
+  seat: number,
+  slots: OrderSlots,
+  slot: number,
+  order: Extract<Order, { count: number }>,
+): number {
+  for (let c = MAX_TROOPS; c >= 1; c--) {
+    const next = slots.slice();
+    next[slot] = { ...order, count: c };
+    if (checkOrders(board, seat, next).ok) return c;
+  }
+  return 0;
+}
+
+/** Runtime shape check for orders arriving over the network (no trust in the client). */
+export function parseOrder(x: unknown): Order | null | undefined {
+  if (x === null) return null;
+  if (!x || typeof x !== "object") return undefined;
+  const o = x as Record<string, unknown>;
+  const id = (v: unknown) => Number.isInteger(v) && (v as number) >= 0 && (v as number) < 512;
+  switch (o.kind) {
+    case "conquer":
+      return id(o.from) && id(o.to)
+        ? { kind: "conquer", from: o.from as number, to: o.to as number }
+        : undefined;
+    case "fortify":
+      return id(o.at) ? { kind: "fortify", at: o.at as number } : undefined;
+    case "attack":
+    case "reinforce":
+      return id(o.from) && id(o.to) && isCount(o.count)
+        ? { kind: o.kind, from: o.from as number, to: o.to as number, count: o.count as number }
+        : undefined;
+    default:
+      return undefined;
+  }
+}

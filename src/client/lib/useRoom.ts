@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PROTOCOL_VERSION, type ClientCommand, type ServerMessage } from "../../shared/protocol.ts";
 import type { RoomView } from "../../shared/view.ts";
-import type { MatchResults } from "../../domain/types.ts";
+import type { MatchResults } from "../../shared/view.ts";
 import { syncClock } from "./clock.ts";
 import type { StoredSession } from "./session.ts";
 

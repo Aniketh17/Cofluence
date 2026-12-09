@@ -1,31 +1,28 @@
 /**
- * End-to-end multiplayer test against a running Worker (wrangler dev).
- * Plays complete matches with real WebSocket clients and checks the things only a live server can
- * prove: privacy of per-player views, reconnection, departure, results and rematch.
+ * End-to-end multiplayer test against a running Worker (wrangler dev) with real WebSocket clients.
+ * Proves what only a live server can: per-player privacy of orders, simultaneous submission and
+ * locking, early resolution, the planning deadline, refused exploits, disconnect and reconnect,
+ * departure, results and rematch. Every client here is a test harness driven by this script;
+ * nothing in it is shipped as gameplay.
  *
- *   npx wrangler dev --port 8788 --var TIME_SCALE:0.08   (fast phases)
- *   node --experimental-strip-types scripts/e2e.ts http://127.0.0.1:8788
+ *   npm run e2e:server          (wrangler dev on :8788 with TIME_SCALE 0.08)
+ *   npm run e2e                 (this script)
  */
 import WebSocket from "ws";
-import {
-  expandTargets,
-  shiftSources,
-  shiftDestinations,
-  fortifyNodes,
-  disruptNodes,
-  disruptTargets,
-  expandAmount,
-  checkAction,
-} from "../src/domain/actions.ts";
 import { COLORS, EMBLEM_IDS, type ColorId } from "../src/domain/constants.ts";
-import type { ActionCommand } from "../src/domain/types.ts";
-import type { RoomView } from "../src/shared/view.ts";
+import { getLayout } from "../src/domain/hex/layout.ts";
+import { checkOrders, maxCount, type Order, type OrderSlots } from "../src/domain/conquest/orders.ts";
+import { validTargets, type BoardState } from "../src/domain/conquest/targets.ts";
+import { PROTOCOL_VERSION } from "../src/shared/protocol.ts";
+import type { MatchResults, RoomView } from "../src/shared/view.ts";
 
 const BASE = process.argv[2] ?? "http://127.0.0.1:8788";
 const WS_BASE = BASE.replace(/^http/, "ws");
 const colors = Object.keys(COLORS) as ColorId[];
 let failures = 0;
+let checks = 0;
 const ok = (cond: unknown, msg: string) => {
+  checks++;
   if (cond) console.log(`  ✓ ${msg}`);
   else {
     failures++;
@@ -45,8 +42,8 @@ class Client {
   ws!: WebSocket;
   view: RoomView | null = null;
   raw: string[] = [];
-  results: unknown = null;
-  closed: string | null = null;
+  errors: string[] = [];
+  results: MatchResults | null = null;
   seq = Date.now() * 1000;
   seat: Seat;
   constructor(seat: Seat) {
@@ -67,18 +64,21 @@ class Client {
         const m = JSON.parse(s);
         if (m.t === "state") this.view = m.view;
         if (m.t === "results") this.results = m.results;
-        if (m.t === "closed") this.closed = m.reason;
+        if (m.t === "error") this.errors.push(m.message);
       });
     });
   }
   send(cmd: Record<string, unknown>) {
-    this.ws.send(JSON.stringify({ v: 1, seq: ++this.seq, ...cmd }));
+    this.ws.send(JSON.stringify({ v: PROTOCOL_VERSION, seq: ++this.seq, ...cmd }));
+  }
+  get seatNo() {
+    return this.view?.match?.me?.seat ?? -1;
   }
   async until(pred: (v: RoomView) => boolean, ms = 30000, label = "condition") {
     const t0 = Date.now();
     while (Date.now() - t0 < ms) {
       if (this.view && pred(this.view)) return this.view;
-      await sleep(40);
+      await sleep(20);
     }
     throw new Error(`timeout waiting for ${label} (${this.seat.name})`);
   }
@@ -95,23 +95,52 @@ async function post(path: string, body: unknown) {
   return j;
 }
 
-function pickAction(v: RoomView, rnd: () => number): ActionCommand | null {
-  const m = v.match!;
-  const me = m.players.find((p) => p.id === v.you)!;
-  const ctx = { event: m.event, recovery: m.me!.recovery };
-  const p = m.presence;
-  const active = new Set(m.players.filter((x) => x.status === "active").map((x) => x.id));
-  const c: ActionCommand[] = [];
-  if (me.reserve >= expandAmount(m.event))
-    for (const to of expandTargets(p, v.you, me.reserve, ctx)) c.push({ kind: "expand", to });
-  for (const from of shiftSources(p, v.you, ctx))
-    for (const to of shiftDestinations(p, v.you, from, ctx)) c.push({ kind: "shift", from, to, count: 1 });
-  for (const node of disruptNodes(p, v.you))
-    for (const target of disruptTargets(p, v.you, node))
-      if (active.has(target)) c.push({ kind: "disrupt", node, target });
-  for (const node of fortifyNodes(p, v.you)) c.push({ kind: "fortify", node });
-  const legal = c.filter((a) => checkAction(p, v.you, me.reserve, a, ctx).ok);
-  return legal.length ? legal[Math.floor(rnd() * legal.length)]! : null;
+const boardOf = (v: RoomView): BoardState => ({
+  layout: getLayout(v.match!.players),
+  territories: v.match!.territories,
+});
+
+/** Up to three random orders that are legal together, chosen with the same rules the server uses. */
+function pickOrders(v: RoomView, rnd: () => number): OrderSlots {
+  const board = boardOf(v);
+  const seat = v.match!.me!.seat;
+  const slots: OrderSlots = [null, null, null];
+  for (let slot = 0; slot < 3; slot++) {
+    if (rnd() < 0.15) continue; // sometimes leave a slot empty
+    const c: Order[] = [];
+    for (const to of validTargets(board, seat, "conquer"))
+      for (const from of board.layout.adjacency[to]!)
+        if (board.territories[from]!.owner === seat) c.push({ kind: "conquer", from, to });
+    for (const to of validTargets(board, seat, "attack"))
+      for (const from of board.layout.adjacency[to]!)
+        if (board.territories[from]!.owner === seat) {
+          const max = maxCount(board, seat, slots, slot, { kind: "attack", from, to, count: 1 });
+          if (max > 0) c.push({ kind: "attack", from, to, count: max });
+        }
+    for (const at of validTargets(board, seat, "fortify")) c.push({ kind: "fortify", at });
+    for (const from of validTargets(board, seat, "reinforce"))
+      for (const to of validTargets(board, seat, "reinforce", from)) {
+        const max = maxCount(board, seat, slots, slot, { kind: "reinforce", from, to, count: 1 });
+        if (max > 0) c.push({ kind: "reinforce", from, to, count: Math.max(1, Math.ceil(max * rnd())) });
+      }
+    const legal = c.filter((o) => {
+      const next = slots.slice();
+      next[slot] = o;
+      return checkOrders(board, seat, next).ok;
+    });
+    if (legal.length) slots[slot] = legal[Math.floor(rnd() * legal.length)]!;
+  }
+  return slots;
+}
+
+/** A CONQUER from the Home Base into a neighbouring empty territory. */
+type Conquer = Extract<Order, { kind: "conquer" }>;
+function homeConquer(v: RoomView): Conquer | null {
+  const board = boardOf(v);
+  const seat = v.match!.me!.seat;
+  const home = board.layout.homes[seat]!;
+  const to = validTargets(board, seat, "conquer").find((t) => board.layout.adjacency[t]!.includes(home));
+  return to === undefined ? null : { kind: "conquer", from: home, to };
 }
 
 async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolean }) {
@@ -127,164 +156,249 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
     });
     seats.push({ name: `P${i}`, code: host.code!, playerId: j.playerId!, token: j.token! });
   }
-  ok(/^[A-Z2-9]{6}$/.test(host.code!), `room code ${host.code} is 6 chars from the safe alphabet`);
   const clients = seats.map((s) => new Client(s));
   for (const c of clients) await c.connect();
   for (const c of clients) await c.until((v) => v.members.length === n, 10000, "lobby full");
-  ok(
-    clients.every((c) => c.view!.stage === "lobby"),
-    "everyone sees the lobby",
-  );
+  ok(true, `${n} players joined room ${host.code}`);
 
-  // a stranger cannot authenticate with a bad token
   const bad = new Client({ ...seats[1]!, token: "x".repeat(43) });
   await bad.connect();
-  await sleep(500);
+  await sleep(400);
   ok(bad.view === null, "a forged token gets no room state");
   bad.ws.close();
 
-  // host cannot start before everyone is ready
   clients[0]!.send({ t: "start" });
-  await sleep(300);
-  ok(clients[0]!.view!.stage === "lobby", "start is refused until all players are ready");
+  await sleep(250);
+  ok(clients[0]!.view!.stage === "lobby", "start is refused until everyone is ready");
   for (const c of clients.slice(1)) c.send({ t: "ready", ready: true });
   await clients[0]!.until((v) => v.members.filter((m) => !m.isHost).every((m) => m.ready), 5000, "ready");
   clients[0]!.send({ t: "config", config: "quick" });
   await sleep(150);
   clients[0]!.send({ t: "start" });
-  for (const c of clients) await c.until((v) => v.stage === "match", 5000, "match start");
-  ok(true, "match started");
+  for (const c of clients) await c.until((v) => v.stage === "match" && !!v.match?.me, 5000, "match start");
+  const m0 = clients[0]!.view!.match!;
+  ok(
+    m0.players === n && m0.seats.length === n && m0.totalTurns === 12,
+    `match started on the ${n}-player board, 12 turns`,
+  );
+  ok(new Set(clients.map((c) => c.seatNo)).size === n, "every player has their own seat");
+  const layout = getLayout(n);
+  ok(
+    clients.every((c) => {
+      const t = c.view!.match!.territories[layout.homes[c.seatNo]!]!;
+      return t.owner === c.seatNo && t.troops === 4;
+    }),
+    "every player starts on their Home Base with 4 troops",
+  );
 
-  // privacy: every view carries only its own secrets
+  // ── Turn 1: placement, privacy, locking, refused edits, early resolution ─────────────────────
+  const planned = new Map<Client, Conquer>();
   for (const c of clients) {
-    const m = c.view!.match!;
-    ok(
-      m.me && m.me.objectiveOptions.length === 2,
-      `${c.seat.name} sees exactly their own two objective options`,
-    );
-    const others = clients.filter((o) => o !== c);
-    const text = c.raw.join("\n");
-    ok(
-      !others.some((o) => text.includes(o.seat.token)),
-      `${c.seat.name} never receives another player's token`,
-    );
-    ok(
-      !m.players.some((p) => "objective" in p || "objectiveOptions" in p),
-      `${c.seat.name} sees no one else's objective`,
-    );
+    const o = homeConquer(c.view!)!;
+    planned.set(c, o);
+    c.send({ t: "order", slot: 0, order: o });
   }
-  for (const c of clients.slice(0, n - 1))
-    c.send({ t: "objective", objective: c.view!.match!.me!.objectiveOptions[0] });
-  // the last player times out → auto-pick
-  const rnd = mulberry(7);
+  for (const c of clients) await c.until((v) => v.match!.me!.orders[0] !== null, 3000, "order stored");
+  ok(
+    clients.every((c) => JSON.stringify(c.view!.match!.me!.orders[0]) === JSON.stringify(planned.get(c))),
+    "each player's order is stored exactly as sent",
+  );
+  // edit: replace slot 0 with the same order, then clear and re-place: the server keeps the last
+  clients[0]!.send({ t: "order", slot: 1, order: planned.get(clients[0]!) });
+  await sleep(250);
+  ok(
+    clients[0]!.view!.match!.me!.orders[1] === null,
+    "the same CONQUER twice in one turn is refused (duplicate order)",
+  );
+  clients[0]!.send({ t: "order", slot: 0, order: null });
+  await clients[0]!.until((v) => v.match!.me!.orders[0] === null, 3000, "cleared");
+  clients[0]!.send({ t: "order", slot: 0, order: planned.get(clients[0]!) });
+  await clients[0]!.until((v) => v.match!.me!.orders[0] !== null, 3000, "re-placed");
+  ok(true, "an order can be cleared and placed again");
+
+  // exploits: troops that don't exist, someone else's territory, malformed slot
+  const c0 = clients[0]!;
+  const home0 = layout.homes[c0.seatNo]!;
+  const errsBefore = c0.errors.length;
+  c0.send({
+    t: "order",
+    slot: 1,
+    order: { kind: "reinforce", from: home0, to: planned.get(c0)!.to, count: 8 },
+  });
+  c0.send({ t: "order", slot: 1, order: { kind: "fortify", at: layout.homes[clients[1]!.seatNo]! } });
+  c0.send({ t: "order", slot: 3, order: { kind: "fortify", at: home0 } });
+  c0.send({ t: "order", slot: 1, order: { kind: "attack", from: home0, to: 0, count: 99 } });
+  await sleep(300);
+  ok(
+    c0.view!.match!.me!.orders[1] === null && c0.errors.length - errsBefore >= 4,
+    "invalid, foreign and malformed orders are all refused",
+  );
+
+  // privacy: no view carries another player's orders
+  await sleep(150);
+  for (const c of clients) {
+    const text = JSON.stringify(c.view);
+    const leak = clients.some((o) => o !== c && text.includes(JSON.stringify(planned.get(o))));
+    ok(!leak, `${c.seat.name} cannot see anyone else's orders during planning`);
+  }
+  ok(
+    clients.every((c) => !clients.some((o) => o !== c && c.raw.join("\n").includes(o.seat.token))),
+    "no client ever receives another player's session token",
+  );
+
+  // lock everyone but the last; the turn must wait
+  for (const c of clients.slice(0, -1)) c.send({ t: "lock", locked: true });
+  await clients[0]!.until(
+    (v) => v.match!.seats.filter((s) => s.locked).length === n - 1,
+    3000,
+    "locks visible",
+  );
+  ok(clients[0]!.view!.match!.phase === "planning", "the turn waits while one player is still planning");
+  ok(
+    clients[n - 1]!.view!.match!.seats.filter((s) => s.locked).length === n - 1,
+    "everyone can see who has locked (but not what they ordered)",
+  );
+  const locked = clients[0]!;
+  locked.send({ t: "order", slot: 2, order: { kind: "fortify", at: planned.get(locked)!.to } });
+  await sleep(250);
+  ok(locked.view!.match!.me!.orders[2] === null, "a locked player cannot change orders");
+  locked.send({ t: "lock", locked: false });
+  await locked.until((v) => !v.match!.me!.locked, 3000, "unlock");
+  ok(true, "a player can unlock during planning");
+  locked.send({ t: "lock", locked: true });
+  await locked.until((v) => v.match!.me!.locked, 3000, "relock");
+
+  const deadline = clients[0]!.view!.match!.phaseEndsAt;
+  const t0 = Date.now();
+  clients[n - 1]!.send({ t: "lock", locked: true });
+  await clients[0]!.until((v) => v.match!.phase === "resolution", 5000, "early resolution");
+  ok(Date.now() - t0 < 1000 && Date.now() < deadline, "the turn resolves as soon as everyone has locked");
+  const after = clients[0]!.view!.match!;
+  ok(
+    clients.every((c) => after.territories[planned.get(c)!.to]!.owner === c.seatNo),
+    "every player's CONQUER landed and changed ownership",
+  );
+  ok(after.lastReport !== null && after.turn === 1, "the turn report is shared after resolution");
+  for (const c of clients)
+    await c.until((v) => v.match!.phase === "planning" && v.match!.turn === 2, 10000, "turn 2");
+  ok(
+    clients.every((c) => c.view!.match!.me!.orders.every((o) => o === null) && !c.view!.match!.me!.locked),
+    "a new turn starts with empty, unlocked slots",
+  );
+
+  // ── Turn 2: simultaneous submission + deadline without locks ────────────────────────────────
+  const rnd = mulberry(n * 101);
+  for (const c of clients) {
+    const slots = pickOrders(c.view!, rnd);
+    slots.forEach((o, i) => o && c.send({ t: "order", slot: i, order: o }));
+  }
+  await sleep(200);
+  const t2 = clients[0]!.view!.match!;
+  ok(t2.phase === "planning" && t2.turn === 2, "nobody locked: the turn keeps waiting for the deadline");
+  await clients[0]!.until(
+    (v) => v.match!.turn === 3 && v.match!.phase === "planning",
+    15000,
+    "turn 3 via deadline",
+  );
+  ok(true, "the deadline resolves unlocked orders and the match moves on");
+
+  // ── Disconnect / reconnect / departure, then random play to the end ─────────────────────────
   let reconnected = false;
   let departed = false;
-  let lastRound = 0;
   while (true) {
     const v = await clients[0]!.until(
-      (x) =>
-        x.stage !== "match" ||
-        (x.match!.phase !== "objectives" && x.match!.phase !== "briefing" && x.match!.round > lastRound),
-      120000,
-      "next round",
+      (x) => x.stage !== "match" || x.match!.phase === "planning",
+      20000,
+      "planning",
     );
     if (v.stage !== "match") break;
-    const round = v.match!.round;
-    lastRound = round;
-    // negotiation: host proposes a pact to P1 and P1 accepts
-    await clients[0]!.until(
-      (x) => x.stage !== "match" || x.match!.phase === "negotiation",
-      30000,
-      "negotiation",
+    const turn = v.match!.turn;
+    const live = clients.filter(
+      (c) => c.view?.stage === "match" && c.view.match!.seats[c.seatNo]?.status === "active",
     );
-    if (clients[0]!.view!.stage !== "match") break;
-    if (round === 1 && n >= 3) {
-      clients[0]!.send({ t: "pact.propose", to: seats[1]!.playerId, node: 8 });
-      await clients[1]!.until(
-        (x) => x.match!.proposals.some((p) => p.status === "pending"),
-        5000,
-        "proposal",
-      );
-      ok(!clients[2]!.view!.match!.proposals.length, "a third player cannot see a private PACT proposal");
-      const pr = clients[1]!.view!.match!.proposals.find((p) => p.status === "pending")!;
-      clients[1]!.send({ t: "pact.respond", id: pr.id, accept: true });
-      await clients[2]!.until((x) => x.match!.pacts.length === 1, 5000, "pact public");
-      ok(true, "accepted PACT becomes public to everyone");
-    }
-    await clients[0]!.until((x) => x.stage !== "match" || x.match!.phase === "actions", 30000, "actions");
-    if (clients[0]!.view!.stage !== "match") break;
-    const acting = clients.filter(
-      (c) => c.view!.match?.players.find((p) => p.id === c.view!.you)?.status === "active",
-    );
-    const sent = new Map<Client, string>();
-    acting.forEach((c, i) => {
-      const a = pickAction(c.view!, rnd);
-      if (!a) return;
-      sent.set(c, JSON.stringify(a));
-      c.send({ t: "action", action: a });
-      if (i < acting.length - 1) c.send({ t: "lock", locked: true });
-    });
-    await sleep(250);
-    if (round === 1) {
-      // the last player has not locked yet, so the phase is still "actions": nothing may leak
-      for (const c of acting) {
-        if (c.view!.match!.phase !== "actions") continue;
-        const txt = JSON.stringify(c.view);
-        const leaked = [...sent].some(([o, a]) => o !== c && txt.includes(a) && sent.get(c) !== a);
-        ok(!leaked, `${c.seat.name} cannot see others' chosen actions before reveal`);
-        ok(
-          c.view!.match!.me?.action?.action !== undefined || !sent.has(c),
-          `${c.seat.name} sees their own pending action`,
-        );
-      }
-    }
-    acting[acting.length - 1]?.send({ t: "lock", locked: true });
-    if (opts.reconnect && !reconnected && round === 2) {
+
+    if (opts.reconnect && !reconnected && turn === 4) {
       reconnected = true;
       const c = clients[1]!;
+      const seatBefore = c.seatNo;
+      const o = pickOrders(c.view!, rnd).find(Boolean)!;
+      c.send({ t: "order", slot: 0, order: o });
+      await c.until((x) => x.match!.me!.orders[0] !== null, 3000, "pre-disconnect order");
       c.ws.terminate();
-      await sleep(400);
       await clients[0]!.until(
-        (x) => x.match?.players.find((p) => p.id === c.seat.playerId)?.connected === false,
+        (x) => x.match!.seats[seatBefore]!.connected === false,
         5000,
         "disconnect seen",
       );
-      ok(true, "others see the disconnected player");
+      ok(true, "others see the disconnected player as reconnecting");
+      // the connected players lock: the turn must not wait for the disconnected one
+      for (const k of live.filter((k) => k !== c)) k.send({ t: "lock", locked: true });
+      const r = await clients[0]!.until(
+        (x) => x.match!.turn > turn || x.match!.phase === "resolution",
+        5000,
+        "resolve without them",
+      );
+      ok(
+        r.match!.phase === "resolution" || r.match!.turn > turn,
+        "a disconnected player doesn't hold up the turn",
+      );
       c.view = null;
       await c.connect();
-      await c.until((x) => x.stage !== "lobby", 5000, "rejoin");
-      ok(c.view!.you === c.seat.playerId, "reconnecting with the stored token restores the same seat");
+      await c.until((x) => x.stage !== "lobby" && !!x.match?.me, 5000, "rejoin");
+      ok(
+        c.view!.you === c.seat.playerId && c.seatNo === seatBefore,
+        "reconnecting with the stored token restores the same seat",
+      );
+      ok(c.view!.match!.seats[seatBefore]!.connected, "the seat shows as connected again");
+      continue;
     }
-    if (opts.depart && !departed && round === 2) {
+    if (opts.depart && !departed && turn === 5) {
       departed = true;
-      clients[n - 1]!.send({ t: "leave" });
+      const leaver = clients[n - 1]!;
+      const seatL = leaver.seatNo;
+      leaver.send({ t: "leave" });
       await clients[0]!.until(
-        (x) =>
-          x.stage !== "match" ||
-          x.match!.players.find((p) => p.id === seats[n - 1]!.playerId)?.status === "departed",
+        (x) => x.stage !== "match" || x.match!.seats[seatL]!.status === "departed",
         5000,
         "departure",
       );
-      const pres = clients[0]!.view!.match?.presence ?? [];
+      const terr = clients[0]!.view!.match?.territories ?? [];
       ok(
-        pres.every((cell) => !(seats[n - 1]!.playerId in cell) || cell[seats[n - 1]!.playerId] === 0),
-        "a departed player's Presence leaves the board",
+        terr.every((t, id) => t.owner !== seatL || id === layout.homes[seatL]),
+        "a departed player's land turns neutral; only the Home Base remains",
       );
+      continue;
     }
+    // simultaneous: every live client sends its orders and locks in the same tick
+    for (const c of live) {
+      const slots = pickOrders(c.view!, rnd);
+      slots.forEach((o, i) => o && c.send({ t: "order", slot: i, order: o }));
+      c.send({ t: "lock", locked: true });
+    }
+    await clients[0]!.until(
+      (x) => x.stage !== "match" || x.match!.turn > turn || x.match!.phase !== "planning",
+      15000,
+      "resolution",
+    );
+    const dropped = clients[0]!.view!.match?.lastReport?.dropped.length ?? 0;
+    if (turn === 3) ok(dropped === 0, "orders built from the shared rules are never dropped by the server");
   }
+
   const final = await clients[0]!.until((x) => x.stage === "results", 30000, "results");
-  ok(final.stage === "results", "match ends on the results screen");
   await sleep(300);
-  const res = (clients[0]!.results ?? final.results) as {
-    players: { objective: string | null }[];
-    winners: string[];
-  } | null;
+  const res = clients[0]!.results ?? final.results;
   ok(
-    res && res.players.every((p) => p.objective),
-    "objectives (incl. timed-out auto-picks) are revealed in results",
+    res && res.turnsPlayed === 12 && res.standings.length === n,
+    `results after ${res?.turnsPlayed} turns with ${res?.standings.length} standings`,
   );
-  ok(res && res.winners.length >= 1, `winner(s): ${res?.winners.length}`);
-  // rematch: everyone votes yes → back to lobby
+  ok(res && res.standings.some((s) => s.rank === 1), "someone is ranked first");
+  ok(res && res.board.length === layout.tiles.length, "results include the final board");
+  if (opts.depart)
+    ok(
+      res && res.standings.find((s) => s.id === seats[n - 1]!.playerId)?.departed,
+      "the departed player is marked in the standings",
+    );
+
   const live = clients.filter((c) => c.view?.stage === "results");
   for (const c of live) c.send({ t: "rematch", yes: true });
   await clients[0]!.until((x) => x.stage === "lobby", 10000, "rematch lobby");
@@ -293,7 +407,7 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
     "rematch returns to the lobby with match data deleted",
   );
   for (const c of clients) {
-    c.send({ t: "leave" });
+    if (c.ws.readyState === WebSocket.OPEN) c.send({ t: "leave" });
     c.ws.close();
   }
 }
@@ -310,8 +424,10 @@ function mulberry(a: number) {
 
 const health = await fetch(BASE + "/api/health").then((r) => r.json());
 console.log("health", health);
+await playMatch(2, {});
 await playMatch(3, { reconnect: true });
 await playMatch(4, { depart: true });
-await playMatch(2, {});
-console.log(failures ? `\n${failures} check(s) FAILED` : "\nAll e2e checks passed");
+await playMatch(5, {});
+await playMatch(6, { reconnect: true, depart: true });
+console.log(failures ? `\n${failures} of ${checks} check(s) FAILED` : `\nAll ${checks} e2e checks passed`);
 process.exit(failures ? 1 : 0);
