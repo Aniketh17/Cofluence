@@ -5,7 +5,15 @@ import globals from "globals";
 
 export default tseslint.config(
   {
-    ignores: ["dist", "node_modules", ".wrangler", "reference", "test-results", "worker-configuration.d.ts"],
+    ignores: [
+      "dist",
+      "node_modules",
+      ".wrangler",
+      "reference",
+      "test-results",
+      "worker-configuration.d.ts",
+      ".qa",
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

@@ -1,6 +1,6 @@
 # CONFLUENCE — Hex Conquest Redesign Report
 
-**Status:** proposal for product-owner review. Nothing in this document has been built.
+**Status:** historical proposal, approved on 2026-12-10 with the changes recorded in `docs/DECISIONS.md`. **The canonical rules now live in `docs/SPEC.md`**, which supersedes this report (including its player count: 2–6).
 **Date:** 2026-12-09
 **Player count:** 6 players per match, fixed. You set the maximum to 6 during the review, and the directive sets the minimum at 6.
 **Supersedes, once approved:** the nine-node gameplay in GDD v2.2 and `docs/DECISIONS.md` D-01 to D-16, wherever they conflict.
@@ -39,18 +39,18 @@ The infrastructure around the game is solid and tested:
 
 ### A.2 What can be reused
 
-| Area | Files | Verdict |
-|---|---|---|
-| Room server: rooms, sessions, hibernating WebSockets, alarms, grace | `src/server/room.ts`, `worker.ts`, `env.ts` | **Reuse.** Replace the game-phase handlers, keep the plumbing. |
-| Global seat cap and room-code registry | `src/server/registry.ts` | **Reuse as is.** |
-| Session and auth protocol | `src/client/lib/session.ts`, `useRoom.ts`, `api.ts`, `clock.ts`, `src/shared/protocol.ts` | **Reuse.** Add new message types for orders. |
-| Per-player private view pattern | `src/shared/view.ts` | **Reuse the pattern.** Rewrite the contents for the hex state. |
-| Seeded random numbers | `src/domain/rng.ts` | **Reuse.** |
-| Home, create, join, identity, lobby screens | `src/client/screens/*`, `IdentityForm`, `Avatar`, `Emblem` | **Reuse.** Set the player count to exactly 6. |
-| Sky, UI kit, sound, sound toggle, base styles | `Sky.tsx`, `ui.tsx`, `sfx.ts`, `base.css`, `screens.css` | **Reuse.** |
-| Facility illustrations (SVG buildings) | `src/client/board/Facility.tsx`, `iso.tsx` | **Reuse as tile art.** Shrink and extend to cover more facility types. |
-| Mission pick and mission card, HUD timer pill, results layout, confetti | `Overlays.tsx`, `Hud.tsx`, `Results.tsx` | **Reuse the shells.** Rewrite their contents. |
-| Testing setup: vitest, fast-check, WebSocket end-to-end tests, Playwright, simulation harness | `scripts/*`, tests | **Reuse the harnesses.** Rewrite the scenarios. |
+| Area                                                                                          | Files                                                                                     | Verdict                                                                |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Room server: rooms, sessions, hibernating WebSockets, alarms, grace                           | `src/server/room.ts`, `worker.ts`, `env.ts`                                               | **Reuse.** Replace the game-phase handlers, keep the plumbing.         |
+| Global seat cap and room-code registry                                                        | `src/server/registry.ts`                                                                  | **Reuse as is.**                                                       |
+| Session and auth protocol                                                                     | `src/client/lib/session.ts`, `useRoom.ts`, `api.ts`, `clock.ts`, `src/shared/protocol.ts` | **Reuse.** Add new message types for orders.                           |
+| Per-player private view pattern                                                               | `src/shared/view.ts`                                                                      | **Reuse the pattern.** Rewrite the contents for the hex state.         |
+| Seeded random numbers                                                                         | `src/domain/rng.ts`                                                                       | **Reuse.**                                                             |
+| Home, create, join, identity, lobby screens                                                   | `src/client/screens/*`, `IdentityForm`, `Avatar`, `Emblem`                                | **Reuse.** Set the player count to exactly 6.                          |
+| Sky, UI kit, sound, sound toggle, base styles                                                 | `Sky.tsx`, `ui.tsx`, `sfx.ts`, `base.css`, `screens.css`                                  | **Reuse.**                                                             |
+| Facility illustrations (SVG buildings)                                                        | `src/client/board/Facility.tsx`, `iso.tsx`                                                | **Reuse as tile art.** Shrink and extend to cover more facility types. |
+| Mission pick and mission card, HUD timer pill, results layout, confetti                       | `Overlays.tsx`, `Hud.tsx`, `Results.tsx`                                                  | **Reuse the shells.** Rewrite their contents.                          |
+| Testing setup: vitest, fast-check, WebSocket end-to-end tests, Playwright, simulation harness | `scripts/*`, tests                                                                        | **Reuse the harnesses.** Rewrite the scenarios.                        |
 
 ### A.3 What cannot be reused
 
@@ -81,17 +81,17 @@ One structural change: the old separate "negotiation" and "actions" phases merge
 
 ### B.1 Terminology [Recommended]
 
-| Term | Meaning |
-|---|---|
-| **Territory** | One hexagon on the map. |
-| **Troops** | The number standing on a territory: its garrison. Ownership and troops are separate. A territory you own always has at least 1 troop. |
-| **Home Base** | Your starting territory. It cannot be captured (see B.16). |
-| **Gate** | The one territory in each player's direction that connects to the CORE by a bridge. |
-| **CORE** | The central objective, on its own island. |
-| **Orders** | Your 3 instructions per turn. |
-| **Commands** | The four order types: CONQUER, ATTACK, FORTIFY, REINFORCE. |
-| **Influence** | The fallback score, used only if nobody wins at the CORE. |
-| **Hold** | Your CORE progress, 0/3 to 3/3. |
+| Term          | Meaning                                                                                                                               |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Territory** | One hexagon on the map.                                                                                                               |
+| **Troops**    | The number standing on a territory: its garrison. Ownership and troops are separate. A territory you own always has at least 1 troop. |
+| **Home Base** | Your starting territory. It cannot be captured (see B.16).                                                                            |
+| **Gate**      | The one territory in each player's direction that connects to the CORE by a bridge.                                                   |
+| **CORE**      | The central objective, on its own island.                                                                                             |
+| **Orders**    | Your 3 instructions per turn.                                                                                                         |
+| **Commands**  | The four order types: CONQUER, ATTACK, FORTIFY, REINFORCE.                                                                            |
+| **Influence** | The fallback score, used only if nobody wins at the CORE.                                                                             |
+| **Hold**      | Your CORE progress, 0/3 to 3/3.                                                                                                       |
 
 "Presence" is retired. "Troops" is plainer for a first-time player, and the art can show them as small figures in faction colours, so it does not need to look militaristic.
 
@@ -115,11 +115,11 @@ Measured with a geometry script:
 - "Journey" is the number of steps from Home Base to Gate, plus 1 for the bridge.
 - "Nearest rival" is the distance from a Home Base to the closest other Home Base.
 
-| Players | Option | Land tiles | Per player | Region (min–max) | Journey to CORE | Nearest rival | Verdict |
-|---|---|---|---|---|---|---|---|
-| 6 | A: radius 4 | 54 | 9 | 9–9 | 2+1 | 3 | Too cramped; first contact on turn 2. |
-| 6 | **B: radius 5, homes at the 6 corners** | **84** | **14** | **14–14 (exact)** | **3+1** | **5** | **Recommended.** |
-| 6 | C: radius 6 | 120 | 20 | 20–20 | 4+1 | 5 | Too slow; heavy on phones. |
+| Players | Option                                  | Land tiles | Per player | Region (min–max)  | Journey to CORE | Nearest rival | Verdict                               |
+| ------- | --------------------------------------- | ---------- | ---------- | ----------------- | --------------- | ------------- | ------------------------------------- |
+| 6       | A: radius 4                             | 54         | 9          | 9–9               | 2+1             | 3             | Too cramped; first contact on turn 2. |
+| 6       | **B: radius 5, homes at the 6 corners** | **84**     | **14**     | **14–14 (exact)** | **3+1**         | **5**         | **Recommended.**                      |
+| 6       | C: radius 6                             | 120        | 20         | 20–20             | 4+1             | 5             | Too slow; heavy on phones.            |
 
 The land counts exclude the CORE and the six water hexes. Before your change I also measured 7- and 8-player boards. Hex grids have only six-way symmetry, so neither could be made exactly fair without hand-tuning. A fixed 6 removes that problem.
 
@@ -144,6 +144,7 @@ The land counts exclude the CORE and the six water hexes. Before your change I a
    - At least 3 neighbouring tiles around each Home Base.
 
    The recommended layout passes every check exactly, because it is symmetric.
+
 3. **The server randomises only what doesn't affect fairness:**
    - Which seat gets which Home Base.
    - Rotating or mirroring the whole map, for variety.
@@ -151,18 +152,18 @@ The land counts exclude the CORE and the six water hexes. Before your change I a
 
 ### B.4 Territory states [Recommended]
 
-| State | Shown as |
-|---|---|
-| Neutral | Natural terrain, no banner, no troops. |
-| Owned | Faction-coloured base rim, banner with the owner's emblem, troop badge. |
-| Home Base | Larger landmark building, double-height banner, "home" marker. |
-| Gate | Bridge leading to the CORE, gate arch. |
-| Fortified (this turn) | Translucent shield dome. Shown only after the reveal, because orders are secret. |
-| Under attack (during the reveal) | Incoming arrows, a red pulse, then the battle result. |
-| Captured this turn | Colour wipe and banner swap, plus a "Captured" tag for that turn. |
-| CORE | Central landmark. Shows the guardian or holder and a hold ring (0/3–3/3). |
-| Valid target (while you plan) | Highlight in the colour of the selected command. Invalid tiles are dimmed. |
-| Obstacle | Rock or lagoon. Cannot be entered. |
+| State                            | Shown as                                                                         |
+| -------------------------------- | -------------------------------------------------------------------------------- |
+| Neutral                          | Natural terrain, no banner, no troops.                                           |
+| Owned                            | Faction-coloured base rim, banner with the owner's emblem, troop badge.          |
+| Home Base                        | Larger landmark building, double-height banner, "home" marker.                   |
+| Gate                             | Bridge leading to the CORE, gate arch.                                           |
+| Fortified (this turn)            | Translucent shield dome. Shown only after the reveal, because orders are secret. |
+| Under attack (during the reveal) | Incoming arrows, a red pulse, then the battle result.                            |
+| Captured this turn               | Colour wipe and banner swap, plus a "Captured" tag for that turn.                |
+| CORE                             | Central landmark. Shows the guardian or holder and a hold ring (0/3–3/3).        |
+| Valid target (while you plan)    | Highlight in the colour of the selected command. Invalid tiles are dimmed.       |
+| Obstacle                         | Rock or lagoon. Cannot be entered.                                               |
 
 ### B.5 Troop economy [Recommended]
 
@@ -172,6 +173,7 @@ The land counts exclude the CORE and the six water hexes. Before your change I a
   - Your Home Base gains **+2**, up to 6.
 
   "Territories train troops up to 3; your Home Base trains up to 6."
+
 - **Maximum on any territory: 8.** Only REINFORCE can push a territory above its growth limit.
 - There is no troop bank and nothing to place by hand. Your three orders are your only decisions.
 
@@ -179,16 +181,16 @@ The land counts exclude the CORE and the six water hexes. Before your change I a
 
 ### B.6 The three orders [Approved: 3 orders per turn, repeats allowed. Recommended: the specific rules below]
 
-| Question | Recommendation |
-|---|---|
-| Must all three orders be used? | **No.** An empty slot means "hold", with no effect. |
-| Can orders be chained? (CONQUER A, then CONQUER B from A in the same turn) | **No.** Every order is checked against the board as it stood at the start of the turn. Your frontier moves at most one ring per turn. This stops runaway expansion. |
-| Can several orders target the same territory? | ATTACK: **yes**, and your attacks combine. FORTIFY: **no**, one per territory. REINFORCE: **yes**, up to the 8-troop maximum. CONQUER: **no**, one per territory. |
-| Can one territory be the source of several orders? | **Yes**, as long as it keeps at least 1 troop. The planner shows "available to send" for each territory. |
-| Can REINFORCE be repeated in one turn? | **Yes**, all three orders if you like. |
-| Can your own reinforcements feed your attack in the same turn? | **Yes.** REINFORCE resolves before combat, and nobody else can interrupt your internal moves, so the planner can show an exact preview. |
-| What if an order becomes invalid during resolution? | It cannot, by design. All orders are checked at the deadline against the start-of-turn board, and the resolution steps are arranged so a valid order stays valid. Two outcomes are not invalidity: a REINFORCE over the 8-troop maximum leaves the extra troops at the source, and an ATTACK can simply lose. Orders that fail the deadline check (for example after a disconnect) are dropped and listed in the turn report. |
-| How does submitting work? | Each order goes privately to the server the moment you place it. At the deadline, whatever is placed counts, even if you never pressed **Lock**. Lock means "I'm done": when every connected player has locked, the turn resolves early. |
+| Question                                                                   | Recommendation                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Must all three orders be used?                                             | **No.** An empty slot means "hold", with no effect.                                                                                                                                                                                                                                                                                                                                                                           |
+| Can orders be chained? (CONQUER A, then CONQUER B from A in the same turn) | **No.** Every order is checked against the board as it stood at the start of the turn. Your frontier moves at most one ring per turn. This stops runaway expansion.                                                                                                                                                                                                                                                           |
+| Can several orders target the same territory?                              | ATTACK: **yes**, and your attacks combine. FORTIFY: **no**, one per territory. REINFORCE: **yes**, up to the 8-troop maximum. CONQUER: **no**, one per territory.                                                                                                                                                                                                                                                             |
+| Can one territory be the source of several orders?                         | **Yes**, as long as it keeps at least 1 troop. The planner shows "available to send" for each territory.                                                                                                                                                                                                                                                                                                                      |
+| Can REINFORCE be repeated in one turn?                                     | **Yes**, all three orders if you like.                                                                                                                                                                                                                                                                                                                                                                                        |
+| Can your own reinforcements feed your attack in the same turn?             | **Yes.** REINFORCE resolves before combat, and nobody else can interrupt your internal moves, so the planner can show an exact preview.                                                                                                                                                                                                                                                                                       |
+| What if an order becomes invalid during resolution?                        | It cannot, by design. All orders are checked at the deadline against the start-of-turn board, and the resolution steps are arranged so a valid order stays valid. Two outcomes are not invalidity: a REINFORCE over the 8-troop maximum leaves the extra troops at the source, and an ATTACK can simply lose. Orders that fail the deadline check (for example after a disconnect) are dropped and listed in the turn report. |
+| How does submitting work?                                                  | Each order goes privately to the server the moment you place it. At the deadline, whatever is placed counts, even if you never pressed **Lock**. Lock means "I'm done": when every connected player has locked, the turn resolves early.                                                                                                                                                                                      |
 
 ### B.7 CONQUER [Recommended]
 
@@ -230,11 +232,11 @@ Two consequences, both intended:
 
 I compared three mechanisms:
 
-| Option | Effect | Problem |
-|---|---|---|
-| Block a single attack | Cancels one attack completely. | All-or-nothing, and makes combining forces pointless. |
-| Double the defenders | Garrison ×2. | Useless on 1-troop territories and overwhelming on full stacks. |
-| **+2 defence** | Adds 2 to the defender's strength and absorbs the first 2 losses. | **Recommended.** Simple, readable, and large enough to matter against typical 3-troop borders. |
+| Option                | Effect                                                            | Problem                                                                                        |
+| --------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Block a single attack | Cancels one attack completely.                                    | All-or-nothing, and makes combining forces pointless.                                          |
+| Double the defenders  | Garrison ×2.                                                      | Useless on 1-troop territories and overwhelming on full stacks.                                |
+| **+2 defence**        | Adds 2 to the defender's strength and absorbs the first 2 losses. | **Recommended.** Simple, readable, and large enough to matter against typical 3-troop borders. |
 
 Rules:
 
@@ -299,16 +301,16 @@ PACTs never add orders and never move troops by themselves. They are agreements 
 
 Each player is dealt two missions from different categories.
 
-| Mission | Category | Completed when |
-|---|---|---|
-| Pathfinder | Expansion | You have conquered 5 neutral territories during the match. |
-| Heartland | Expansion | You own a connected group of 8 territories that includes your Home Base. |
-| Raider | Aggression | You have captured 2 territories from opponents. |
-| Breaker | Aggression | You win an attack against a fortified territory. |
-| Bulwark | Defence | You have repelled 2 attacks. |
-| Avenger | Defence | You recapture a territory an opponent took from you. |
-| Vanguard | CORE | You are qualified for a CORE assault at the end of any turn. |
-| Diplomat | PACT | You complete 2 successful Joint Strikes, as proposer or partner. |
+| Mission    | Category   | Completed when                                                           |
+| ---------- | ---------- | ------------------------------------------------------------------------ |
+| Pathfinder | Expansion  | You have conquered 5 neutral territories during the match.               |
+| Heartland  | Expansion  | You own a connected group of 8 territories that includes your Home Base. |
+| Raider     | Aggression | You have captured 2 territories from opponents.                          |
+| Breaker    | Aggression | You win an attack against a fortified territory.                         |
+| Bulwark    | Defence    | You have repelled 2 attacks.                                             |
+| Avenger    | Defence    | You recapture a territory an opponent took from you.                     |
+| Vanguard   | CORE       | You are qualified for a CORE assault at the end of any turn.             |
+| Diplomat   | PACT       | You complete 2 successful Joint Strikes, as proposer or partner.         |
 
 Reward: **+3 Influence**, once, at the end of the turn in which the mission is completed.
 
@@ -320,16 +322,16 @@ Influence only decides the fallback, so a mission does not affect a CORE victory
 - Events are drawn from a shuffled deck without repeats.
 - Core Tremor never appears before turn 5.
 
-| Event | Effect this turn |
-|---|---|
-| Bountiful Harvest | Growth is doubled: territories gain +2, up to 3; Home Base +4, up to 6. |
-| Iron Walls | FORTIFY gives +3 instead of +2. |
-| Blitz | Ties in battle go to the attacker. |
-| Open Roads | REINFORCE reaches up to 5 steps. |
-| Land Rush | CONQUER costs no troop; the new territory still starts with 1. |
-| Rally Call | The player(s) with the fewest territories gain +3 troops at their Home Base. |
-| Core Tremor | An unheld CORE's guardian drops to 4. A held CORE cannot be fortified. |
-| Calm Waters | No effect: a breather. |
+| Event             | Effect this turn                                                             |
+| ----------------- | ---------------------------------------------------------------------------- |
+| Bountiful Harvest | Growth is doubled: territories gain +2, up to 3; Home Base +4, up to 6.      |
+| Iron Walls        | FORTIFY gives +3 instead of +2.                                              |
+| Blitz             | Ties in battle go to the attacker.                                           |
+| Open Roads        | REINFORCE reaches up to 5 steps.                                             |
+| Land Rush         | CONQUER costs no troop; the new territory still starts with 1.               |
+| Rally Call        | The player(s) with the fewest territories gain +3 troops at their Home Base. |
+| Core Tremor       | An unheld CORE's guardian drops to 4. A held CORE cannot be fortified.       |
+| Calm Waters       | No effect: a breather.                                                       |
 
 The deck has 8 events. A 12-turn match uses 11 of them, so the deck reshuffles once. Each event bends one rule slightly, and none of them captures territory on its own.
 
@@ -382,11 +384,11 @@ Real opposition will slow this. Simulation will measure it.
 
 ### B.16 No elimination and recovery [Approved: no elimination. Recommended: a protected Home Base]
 
-| Option | Simplicity | Fairness | Problem |
-|---|---|---|---|
-| **Home Base can never be attacked** | Highest. Simply not a valid target. | Good. You always keep a base that trains 2 troops a turn. | Some turtling, but home is never next to the CORE, so turtling can't win. |
-| Last territory is protected | Medium. It moves around and is confusing. | Good. | Players must track which territory is "last". |
-| Respawn after losing everything | Low. | Weak. You lose turns. | Feels like elimination with extra steps. |
+| Option                              | Simplicity                                | Fairness                                                  | Problem                                                                   |
+| ----------------------------------- | ----------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------- |
+| **Home Base can never be attacked** | Highest. Simply not a valid target.       | Good. You always keep a base that trains 2 troops a turn. | Some turtling, but home is never next to the CORE, so turtling can't win. |
+| Last territory is protected         | Medium. It moves around and is confusing. | Good.                                                     | Players must track which territory is "last".                             |
+| Respawn after losing everything     | Low.                                      | Weak. You lose turns.                                     | Feels like elimination with extra steps.                                  |
 
 **Recommended: the protected Home Base**, plus the Rally Call event as a soft catch-up. With Home Base growth of +2 (up to 6), a player knocked back to only their Home Base can usually CONQUER or ATTACK again from it within 1–2 turns.
 
@@ -394,11 +396,11 @@ Real opposition will slow this. Simulation will measure it.
 
 The old 5/7/9 rounds are far too short: the fastest possible CORE win takes 8 turns. Each turn is about 40 seconds: 30 for planning plus about 10 for the resolution animation.
 
-| Mode | Turns | Approximate length |
-|---|---|---|
-| Quick | 12 | 9 minutes |
-| Standard | 16 | 12 minutes |
-| Extended | 20 | 15 minutes |
+| Mode     | Turns | Approximate length |
+| -------- | ----- | ------------------ |
+| Quick    | 12    | 9 minutes          |
+| Standard | 16    | 12 minutes         |
+| Extended | 20    | 15 minutes         |
 
 **Primary win:** a CORE hold of 3/3.
 
@@ -424,12 +426,12 @@ Territories are named by owner initial and number. "A0" is Amber's Home Base; "N
 
 Amber's Home Base A0 has 4 troops and touches three neutral territories.
 
-| Territory | Before | Amber's orders | After the battle steps | After growth |
-|---|---|---|---|---|
-| A0 | Amber 4 | CONQUER N1, N2, N3 from A0 (−3) | Amber 1 | **Amber 3** |
-| N1 | neutral | | Amber 1 | **Amber 2** |
-| N2 | neutral | | Amber 1 | **Amber 2** |
-| N3 | neutral | | Amber 1 | **Amber 2** |
+| Territory | Before  | Amber's orders                  | After the battle steps | After growth |
+| --------- | ------- | ------------------------------- | ---------------------- | ------------ |
+| A0        | Amber 4 | CONQUER N1, N2, N3 from A0 (−3) | Amber 1                | **Amber 3**  |
+| N1        | neutral |                                 | Amber 1                | **Amber 2**  |
+| N2        | neutral |                                 | Amber 1                | **Amber 2**  |
+| N3        | neutral |                                 | Amber 1                | **Amber 2**  |
 
 All six players do the same in their own corners. On turn 2, each of the three new territories can CONQUER one further territory (2 → 1) and A0 can fund one or two more, so empires grow by about 3 territories a turn until they meet. With Home Bases 5 steps apart, first contact comes around turn 3.
 
@@ -437,19 +439,19 @@ All six players do the same in their own corners. On turn 2, each of the three n
 
 Crimson has built a stack on C5 (6 troops) next to Blue's B7 (3 troops). Blue spends its orders elsewhere.
 
-| Territory | Before | Orders | Battle | After growth |
-|---|---|---|---|---|
-| C5 | Crimson 6 | Crimson ATTACK B7, sending 5 | C5 left with 1 | Crimson 2 |
-| B7 | Blue 3 | — | Crimson 5 vs Blue 3: **captured**, 5 − 3 = 2 survivors | **Crimson 3** |
+| Territory | Before    | Orders                       | Battle                                                 | After growth  |
+| --------- | --------- | ---------------------------- | ------------------------------------------------------ | ------------- |
+| C5        | Crimson 6 | Crimson ATTACK B7, sending 5 | C5 left with 1                                         | Crimson 2     |
+| B7        | Blue 3    | —                            | Crimson 5 vs Blue 3: **captured**, 5 − 3 = 2 survivors | **Crimson 3** |
 
 ### C.3 Attack on a fortified opponent (the same turn, but Blue read it)
 
 Blue spent one order on FORTIFY B7.
 
-| Territory | Before | Orders | Battle | After growth |
-|---|---|---|---|---|
-| C5 | Crimson 6 | ATTACK B7 with 5 | C5 left with 1 | Crimson 2 |
-| B7 | Blue 3f | FORTIFY | Crimson 5 vs Blue 3 + 2 = 5: **tie, defender holds**. Crimson loses 5. Blue loses 5 − 2 = 3, but keeps at least 1. | **Blue 2** |
+| Territory | Before    | Orders           | Battle                                                                                                             | After growth |
+| --------- | --------- | ---------------- | ------------------------------------------------------------------------------------------------------------------ | ------------ |
+| C5        | Crimson 6 | ATTACK B7 with 5 | C5 left with 1                                                                                                     | Crimson 2    |
+| B7        | Blue 3f   | FORTIFY          | Crimson 5 vs Blue 3 + 2 = 5: **tie, defender holds**. Crimson loses 5. Blue loses 5 − 2 = 3, but keeps at least 1. | **Blue 2**   |
 
 **Crimson's better line** spends two orders: REINFORCE C4 → C5 (+2, giving 8), then ATTACK B7 with 7. That is 7 against 5, a capture with 2 survivors. Both orders cost something, and the 8-stack was visible to Blue the turn before.
 
@@ -457,11 +459,11 @@ Blue spent one order on FORTIFY B7.
 
 Emerald's E4 has 2 troops and is not fortified. Crimson attacks it with 4 and Dusk attacks it with 3.
 
-| Side | Strength | Result |
-|---|---|---|
-| Crimson | 4 | Largest, strictly. **Captures** with 4 − 3 = 1 survivor. |
-| Dusk | 3 | Next largest. All 3 lost. |
-| Emerald (defender) | 2 | All lost. Territory changes hands. |
+| Side               | Strength | Result                                                   |
+| ------------------ | -------- | -------------------------------------------------------- |
+| Crimson            | 4        | Largest, strictly. **Captures** with 4 − 3 = 1 survivor. |
+| Dusk               | 3        | Next largest. All 3 lost.                                |
+| Emerald (defender) | 2        | All lost. Territory changes hands.                       |
 
 **Variation:** if Dusk had also sent 4, the top would be a tie. Nobody captures, both attacks are lost, and Emerald keeps E4 with 1 troop (2 − 4 + 0, floored at 1).
 
@@ -469,11 +471,11 @@ Emerald's E4 has 2 troops and is not fortified. Crimson attacks it with 4 and Du
 
 Frost expects trouble and fortifies three borders: F3, F6 and F8, all at 3 troops.
 
-| Territory | Attack | Defence | Result |
-|---|---|---|---|
-| F3 | Blue 4 | 3 + 2 = 5 | Repelled. Blue loses 4. Frost loses 4 − 2 = 2, leaving 1, then grows to 2. |
-| F6 | Dusk 3 | 3 + 2 = 5 | Repelled. Dusk loses 3. Frost loses 3 − 2 = 1, leaving 2, then grows to 3. |
-| F8 | none | | Nothing happens. The order was a cheap insurance policy. |
+| Territory | Attack | Defence   | Result                                                                     |
+| --------- | ------ | --------- | -------------------------------------------------------------------------- |
+| F3        | Blue 4 | 3 + 2 = 5 | Repelled. Blue loses 4. Frost loses 4 − 2 = 2, leaving 1, then grows to 2. |
+| F6        | Dusk 3 | 3 + 2 = 5 | Repelled. Dusk loses 3. Frost loses 3 − 2 = 1, leaving 2, then grows to 3. |
+| F8        | none   |           | Nothing happens. The order was a cheap insurance policy.                   |
 
 Frost spent all three orders and gained no ground. Blue and Dusk lost 7 troops between them, and Frost has two of the "repelled" counts its Bulwark mission needs.
 
@@ -481,10 +483,10 @@ Frost spent all three orders and gained no ground. Blue and Dusk lost 7 troops b
 
 Amber proposes a **Joint Strike** on Crimson's C9 (3 troops, fortified, so defence 5). Dusk accepts. Each places an ATTACK on C9: Amber sends 3 from A12 and Dusk sends 3 from D8.
 
-| Side | Strength | Result |
-|---|---|---|
+| Side                 | Strength  | Result                                                                                          |
+| -------------------- | --------- | ----------------------------------------------------------------------------------------------- |
 | Amber + Dusk (joint) | 3 + 3 = 6 | Strictly larger than 5. **Captured**, 6 − 5 = 1 survivor. C9 goes to **Amber** as the proposer. |
-| Crimson (defender) | 3f = 5 | Lost. |
+| Crimson (defender)   | 3f = 5    | Lost.                                                                                           |
 
 Dusk gains +2 Influence. Both get credit towards Diplomat. Alone, neither attack of 3 against 5 could have won.
 
@@ -503,19 +505,23 @@ Dusk gains +2 Influence. Both get credit towards Diplomat. Alone, neither attack
 Each entry gives the options, my recommendation, the consequences and the risks of abuse. The blocking items are marked ⛔: these must be decided before Phase 1 or 2 can start.
 
 **OD-1 Players per match. Decided: 6.** You set the maximum to 6, and the directive sets the minimum at 6, so every match has exactly 6 players.
+
 - With the 12-player cap across the whole app, **two matches can run at once**.
 - One question remains: may a match start with fewer than 6, for example 4 or 5 when someone doesn't turn up? Allowing that would need extra board designs, or a rule for empty corners such as leaving them neutral, which would favour the players next to them. **Recommended: exactly 6**, with the lobby's start button disabled until 6 players are ready.
 - You need 6 people to test any real match. Section F covers this with a test-only harness.
 
 **OD-2 ⛔ Board size.** Recommendation: radius 5 (91 hexes, 84 land), with Home Bases at the corners and a 3+1 journey.
+
 - Alternative: radius 6 (120 land), which gives a longer, more expansive game.
 - Risk: very large boards are hard to read on phones.
 
 **OD-3 ⛔ The CORE as an island with one bridge per player** (recommended), or the CORE touching six land hexes.
+
 - With 6 players both versions are fair. The island keeps the six approach tiles apart; without it, all six approach tiles touch, and the last step becomes a free-for-all.
 - With bridges, a captured rival Gate gives you a second bridge. That is intended, but it makes Gates high-value targets.
 
 **OD-4 ⛔ Troop economy.**
+
 - **(a)** Growth up to 3 on every territory, Home Base +2 up to 6, maximum 8 on any territory. **Recommended.**
 - **(b)** All new troops land on the Home Base and must be marched outward. This makes REINFORCE a chore every turn.
 - **(c)** Players place their new troops by hand. That is too many decisions in 30 seconds.
@@ -523,12 +529,14 @@ Each entry gives the options, my recommendation, the consequences and the risks 
 Abuse risk with (a): stacks of 8 sitting in the back of an empire. Harmless, because REINFORCE is limited to 3 steps.
 
 **OD-5 ⛔ Combat formula.**
+
 - **(a)** Deterministic: the biggest force wins and keeps the difference, ties go to the defender, the defender keeps at least 1. **Recommended.**
 - **(b)** Dice in the style of Risk. Luck at the moment of decision; rejected.
 
 Abuse risk: two "independent" friends attacking the same territory don't combine, which pushes them into a PACT, where everyone can see the Joint Strike at the reveal. That is intended.
 
 **OD-6 ⛔ FORTIFY.**
+
 - **(a)** +2 defence. **Recommended.**
 - **(b)** Block one attack.
 - **(c)** Double the troops.
@@ -536,13 +544,16 @@ Abuse risk: two "independent" friends attacking the same territory don't combine
 Abuse risk: fortifying everything is impossible, because there are only 3 orders a turn.
 
 **OD-7 ⛔ Order rules.** The B.6 table: no chaining, unused orders allowed, combined attacks, one FORTIFY per territory, a source keeps at least 1.
+
 - Alternative: allow a CONQUER chain of up to 2 per turn. Faster, but snowballs.
 
 **OD-8 Troop amounts.**
+
 - **(a)** ATTACK and REINFORCE default to "all but 1", with a −/+ stepper. **Recommended.**
 - **(b)** Always all but 1, with no stepper. Fastest, but blunt.
 
 **OD-9 ⛔ No-elimination safeguard.**
+
 - **(a)** Protected Home Base. **Recommended.**
 - **(b)** Protected last territory.
 - **(c)** Respawn.
@@ -550,26 +561,31 @@ Abuse risk: fortifying everything is impossible, because there are only 3 orders
 Abuse risk with (a): attacking out of an untouchable Home Base. It's limited, because the Home Base only touches its own neighbours.
 
 **OD-10 ⛔ CORE requirements.** 9 territories, plus a connected route, plus a guardian of 6 that needs an 8-stack strike.
+
 - Alternatives: lower the guardian to 5 (faster games), or add a minimum troop total (an extra rule with little benefit).
 
 Abuse risk: a player "Gate-camps" without qualifying. They can't assault the CORE without qualifying, and the Gate is attackable.
 
 **OD-11 ⛔ Hold conditions.** Hold the CORE, at least 9 territories and a connected chain; a failure resets Hold to 0; a hold of 3 wins immediately.
+
 - Alternative: a failed condition only pauses the Hold instead of resetting it. Kinder to the holder, but less dramatic.
 
 **OD-12 ⛔ PACTs.** Joint Strike plus a Truce that isn't enforced and costs −2 when broken.
+
 - Alternative: enforced Truces, meaning attacks on a partner are blocked. Clearer, but betrayal disappears, which goes against the tagline.
 - Alternative: Joint Strike only.
 
 Abuse risk: two friends partnering every turn. Prevented by the cooldown in B.12.
 
 **OD-13 Mission reward.**
+
 - **(a)** +3 Influence, which only matters in the fallback. Approved as provisional.
 - **(b)** +3 Influence **and** +3 troops at the Home Base, so missions also help on the way to the CORE. I lean towards (b), but it is your call.
 
 The mission pool in B.13 also needs simulation to check each mission can be completed in all three board sizes.
 
 **OD-14 Events.** Approve, edit or cut the 8 events in B.14.
+
 - Alternative: an event every other turn, for a calmer game.
 
 **OD-15 ⛔ Match length and fallback.** 12, 16 or 20 turns and the Influence formula in B.17.
@@ -577,14 +593,17 @@ The mission pool in B.13 also needs simulation to check each mission can be comp
 Abuse risk: grabbing territory on the last turn to win on Influence. It is visible and fair, but if it feels bad, score the **average of the last 3 turns** instead.
 
 **OD-16 Facilities.** Should research, energy, residential and similar facility types have effects, or be purely visual?
+
 - **Recommended:** purely visual in version 1. Every tile behaves the same except the Home Base, Gate and CORE. Add effects only if playtests feel flat, because each effect is one more rule to learn.
 
 **OD-17 ⛔ Tutorial.** A slow practice mode needs pretend opponents, and last session you ruled out bots in the product.
+
 - **(a)** A scripted tutorial: a small board, fixed opponent moves that are not AI, no timer, 7 short lessons, running entirely in the browser. **Recommended.**
 - **(b)** A real first match with 60-second planning for the first 3 turns.
 - **(c)** Both.
 
 **OD-18 ⛔ Artwork source.** I can't paint raster artwork.
+
 - **(a)** Detailed vector illustration drawn in code: crisp at any zoom, very small, in the bright island style. **Recommended**, and it is what I can build to a premium standard.
 - **(b)** You supply raster art (commissioned or AI-generated, with your own licence) as high-resolution WebP or AVIF.
 
@@ -690,16 +709,16 @@ A turn report then lists every event in words. Reduced-motion mode shortens all 
 
 Each phase is built, tested and documented before the next one starts. The current deployment stays live until Phase 7.
 
-| Phase | What gets built | Acceptance criteria |
-|---|---|---|
-| **0. Specification** | git baseline. This report becomes `docs/SPEC.md`, the single specification. The old GDD is marked superseded for gameplay. Decision log reset. | You approve every ⛔ item. `SPEC.md` has no **[Recommended]** labels left on blocking rules. |
-| **1. Hex map** | Coordinates, adjacency, the three layouts, the fairness checker, the static HexMap with tile art, pan and zoom, and every territory state from B.4. | The checker passes all three layouts. The map is legible at 390 px. A screenshot set is reviewed by you. |
-| **2. Conquest engine** | Orders, validation, the B.11 resolution order, combat, growth. Pure functions only. | Unit tests cover every rule in B.6–B.11, including all C.1–C.6 examples as tests. Property tests: troops are never negative, owned territories always have at least 1 troop, no territory exceeds 8 troops, identical inputs give identical results. |
-| **3. Multiplayer** | Planning phase, 3 private order slots, early resolve when everyone locks, deadline handling, reconnects, turn report. | End-to-end tests over real WebSockets with 6 clients. No player ever receives another player's orders before the reveal. Results are identical regardless of message order. |
-| **4. CORE campaign** | Qualification, bridges, guardian, Hold, win check, public tracker. | The C.7 example is a passing test. Bot simulation: wins happen, but not before turn 8. |
-| **5. PACTs, missions, events** | B.12–B.14. | Privacy tests for PACTs and missions. Simulation of thousands of bot matches: each mission completed in 20–60% of matches, every seat's win rate within ±3 percentage points of fair, no single strategy above 35%. Results go to you as evidence, not as a balance claim. |
-| **6. Experience and polish** | Tutorial, onboarding, full art set, resolution animations, sound, phone and desktop layouts. | A playtest with real people on phones. A first-time player can say what their three orders did. |
-| **7. Test and deploy** | Full Playwright 6-player runs locally and in production, security pass, free-tier recheck, deploy. | All checks pass. No paid features enabled. The live URL works end to end. |
+| Phase                          | What gets built                                                                                                                                     | Acceptance criteria                                                                                                                                                                                                                                                        |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **0. Specification**           | git baseline. This report becomes `docs/SPEC.md`, the single specification. The old GDD is marked superseded for gameplay. Decision log reset.      | You approve every ⛔ item. `SPEC.md` has no **[Recommended]** labels left on blocking rules.                                                                                                                                                                               |
+| **1. Hex map**                 | Coordinates, adjacency, the three layouts, the fairness checker, the static HexMap with tile art, pan and zoom, and every territory state from B.4. | The checker passes all three layouts. The map is legible at 390 px. A screenshot set is reviewed by you.                                                                                                                                                                   |
+| **2. Conquest engine**         | Orders, validation, the B.11 resolution order, combat, growth. Pure functions only.                                                                 | Unit tests cover every rule in B.6–B.11, including all C.1–C.6 examples as tests. Property tests: troops are never negative, owned territories always have at least 1 troop, no territory exceeds 8 troops, identical inputs give identical results.                       |
+| **3. Multiplayer**             | Planning phase, 3 private order slots, early resolve when everyone locks, deadline handling, reconnects, turn report.                               | End-to-end tests over real WebSockets with 6 clients. No player ever receives another player's orders before the reveal. Results are identical regardless of message order.                                                                                                |
+| **4. CORE campaign**           | Qualification, bridges, guardian, Hold, win check, public tracker.                                                                                  | The C.7 example is a passing test. Bot simulation: wins happen, but not before turn 8.                                                                                                                                                                                     |
+| **5. PACTs, missions, events** | B.12–B.14.                                                                                                                                          | Privacy tests for PACTs and missions. Simulation of thousands of bot matches: each mission completed in 20–60% of matches, every seat's win rate within ±3 percentage points of fair, no single strategy above 35%. Results go to you as evidence, not as a balance claim. |
+| **6. Experience and polish**   | Tutorial, onboarding, full art set, resolution animations, sound, phone and desktop layouts.                                                        | A playtest with real people on phones. A first-time player can say what their three orders did.                                                                                                                                                                            |
+| **7. Test and deploy**         | Full Playwright 6-player runs locally and in production, security pass, free-tier recheck, deploy.                                                  | All checks pass. No paid features enabled. The live URL works end to end.                                                                                                                                                                                                  |
 
 You need 6 people for every real match. During development, testing uses a **test-only harness** that can add bot-controlled seats to a local room, so we can play-test alone. It is not part of the product build and is not shipped (or, if you prefer, it is limited to local development).
 

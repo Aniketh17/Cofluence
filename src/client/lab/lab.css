@@ -1,0 +1,237 @@
+.lab {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 14px;
+  height: 100dvh;
+  padding: 14px;
+}
+.lab__map {
+  position: relative;
+  border-radius: var(--r-xl);
+  overflow: hidden;
+  box-shadow: var(--shadow-lg);
+  border: 3px solid rgba(255, 255, 255, 0.9);
+  min-height: 0;
+}
+.lab__badge {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--glass-strong);
+  box-shadow: var(--shadow-sm);
+  font: 600 13px var(--font-display);
+  color: var(--ink-700);
+  pointer-events: none;
+}
+.lab__badge b {
+  color: var(--sky-700);
+  letter-spacing: 0.06em;
+  margin-right: 4px;
+}
+.lab__panel {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-right: 2px;
+}
+.lab__card {
+  background: var(--glass-strong);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  padding: 14px 16px;
+  color: var(--ink-800);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.lab__card h3 {
+  margin: 0 0 10px;
+  font: 700 15px var(--font-display);
+  color: var(--ink-900);
+}
+.lab__card p {
+  margin: 8px 0 0;
+}
+.lab .muted {
+  color: var(--ink-500);
+}
+.lab .seg {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--sky-100);
+}
+.lab .seg + .seg {
+  margin-top: 8px;
+}
+.lab .seg button,
+.lab .modes button {
+  flex: 1;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 6px;
+  background: transparent;
+  font: 700 13px var(--font-display);
+  color: var(--ink-700);
+  cursor: pointer;
+}
+.lab .seg button.on {
+  background: #fff;
+  color: var(--sky-700);
+  box-shadow: var(--shadow-sm);
+}
+.lab .seg button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.lab .seats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.lab .seat {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: var(--c);
+  color: #fff;
+  font: 800 12px var(--font-display);
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  opacity: 0.55;
+}
+.lab .seat.on {
+  opacity: 1;
+  transform: scale(1.12);
+  box-shadow: 0 0 0 2px var(--c);
+}
+.lab .toggles {
+  display: flex;
+  gap: 14px;
+  margin-top: 10px;
+  color: var(--ink-600, var(--ink-700));
+}
+.lab .modes {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+.lab .modes button {
+  background: var(--sky-50);
+  border: 2px solid transparent;
+  font-size: 12px;
+  padding: 8px 2px;
+}
+.lab .modes button.on {
+  border-color: var(--t);
+  background: #fff;
+  color: var(--t);
+}
+.lab .count b {
+  font-family: var(--font-display);
+}
+.lab .preview,
+.lab .why {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--sky-50);
+}
+.lab .preview p {
+  margin: 0 0 6px;
+}
+.lab .why {
+  background: #fff4ec;
+  color: #8a4a12;
+}
+.lab .qual {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lab .qual span {
+  color: var(--ink-500);
+}
+.lab .qual span.ok {
+  color: #1f8a46;
+  font-weight: 700;
+}
+.lab .qual .big {
+  font: 700 14px var(--font-display);
+  color: var(--ink-700);
+}
+.lab .info {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  gap: 4px 10px;
+  margin: 0;
+}
+.lab .info dt {
+  color: var(--ink-500);
+}
+.lab .info dd {
+  margin: 0;
+  font-weight: 600;
+}
+.lab .pass {
+  color: #1f8a46;
+  font-weight: 700;
+}
+.lab .fail {
+  color: #b42318;
+  font-weight: 700;
+}
+.lab .fair {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.lab .fair th,
+.lab .fair td {
+  padding: 4px 3px;
+  text-align: center;
+  border-bottom: 1px solid var(--line);
+}
+.lab .fair th {
+  color: var(--ink-500);
+  font-weight: 600;
+}
+.lab .fair td i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.lab .legend ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.lab .legend li + li {
+  margin-top: 4px;
+}
+
+@media (max-width: 900px) {
+  .lab {
+    grid-template-columns: 1fr;
+    grid-template-rows: 62dvh auto;
+    height: auto;
+    min-height: 100dvh;
+    padding: 8px;
+  }
+  .lab__panel {
+    overflow: visible;
+  }
+  .lab .modes {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
