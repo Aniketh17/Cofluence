@@ -1,0 +1,6 @@
+dist
+node_modules
+.wrangler
+reference
+package-lock.json
+.qa

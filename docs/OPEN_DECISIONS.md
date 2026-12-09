@@ -1,0 +1,10 @@
+# Open decisions
+
+Nothing blocks launch. These items come from the balance simulation (`docs/SIMULATION_REPORT.md`) and are worth checking in human playtests before anyone changes a rule. The bots are simple heuristics, so these are signals, not proof.
+
+| ID   | Observation                                                                                                                                                                  | Options to consider after playtesting                                                                                               |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| O-01 | The "expansion" bot wins about 41% of its games, against roughly 7–9% for the "aggressive" and "defensive" bots. Spreading out is strong and DISRUPT is weak relative to it. | Make DISRUPT stronger (e.g. remove 2 from a contested node), or lower EXPAND's reach. Do this only if humans show the same pattern. |
+| O-02 | **Centralist** completes about 10% of the time and **Diplomat** about 11%, against about 49% for Networker. Mission difficulty is uneven.                                    | Lower Centralist's CORE-scoring count, or Diplomat's PACT count, by one.                                                            |
+| O-03 | About 10% of matches end in a shared win.                                                                                                                                    | Keep shared wins (the spec allows them), or add a tiebreak such as the most nodes controlled at the end.                            |
+| O-04 | The global cap is 12 seats across all rooms (spec). It keeps the game inside Free-plan limits but allows only one 8-player room plus one 4-player room at a time.            | Raise it after measuring real usage against the Free daily request allowance.                                                       |

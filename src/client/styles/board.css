@@ -1,0 +1,389 @@
+/* ───────────── Board ───────────── */
+.board {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.strand {
+  stroke: #ffb04a;
+  stroke-width: 1.6;
+  stroke-opacity: 0.75;
+  stroke-linecap: round;
+}
+.strand--cyan {
+  stroke: #6fe3ff;
+}
+.debris {
+  animation: bob 5s ease-in-out infinite;
+}
+.debris--b {
+  animation-duration: 6.5s;
+  animation-delay: -2s;
+}
+
+/* links */
+.bridge-shadow {
+  stroke: rgba(26, 60, 140, 0.18);
+  stroke-width: 18;
+  stroke-linecap: round;
+}
+.bridge-side {
+  stroke: #b8c6dc;
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+.bridge-deck {
+  stroke: #f3f7fc;
+  stroke-width: 12;
+  stroke-linecap: round;
+}
+.bridge-rail {
+  stroke: #49c8e8;
+  stroke-width: 3;
+  stroke-dasharray: 10 10;
+  stroke-opacity: 0.7;
+  animation: flow 1.6s linear infinite;
+}
+.spoke-glow {
+  stroke: #66e0ff;
+  stroke-opacity: 0.28;
+  stroke-width: 16;
+  stroke-linecap: round;
+}
+.spoke {
+  stroke: #e6fbff;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-opacity: 0.9;
+}
+.spoke-flow {
+  stroke: #1fbde6;
+  stroke-width: 4;
+  stroke-dasharray: 4 18;
+  stroke-linecap: round;
+  animation: flow-in 1.2s linear infinite;
+}
+@keyframes flow {
+  to {
+    stroke-dashoffset: -40;
+  }
+}
+@keyframes flow-in {
+  to {
+    stroke-dashoffset: -44;
+  }
+}
+
+/* islands */
+.node-float {
+  animation: bob 6s ease-in-out infinite;
+}
+@keyframes bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+.node {
+  transition: opacity 0.3s ease;
+}
+.node--dim {
+  opacity: 0.45;
+}
+.hit {
+  fill: transparent;
+  cursor: pointer;
+  outline: none;
+}
+.node--target .node-float {
+  animation: bob-hi 1.6s ease-in-out infinite;
+}
+@keyframes bob-hi {
+  0%,
+  100% {
+    transform: translateY(-4px);
+  }
+  50% {
+    transform: translateY(-12px);
+  }
+}
+.target-ring {
+  fill: rgba(80, 220, 255, 0.18);
+  stroke: #22c7ef;
+  stroke-width: 5;
+  stroke-dasharray: 14 8;
+  animation: flow 1.4s linear infinite;
+}
+.selected-ring {
+  fill: rgba(255, 255, 255, 0.35);
+  stroke: #ffffff;
+  stroke-width: 7;
+  filter: drop-shadow(0 0 8px rgba(40, 190, 255, 0.9));
+}
+.hit:focus-visible {
+  stroke: #ffb020;
+  stroke-width: 5;
+  stroke-dasharray: 6 6;
+}
+.owner-aura {
+  fill-opacity: 0.32;
+  stroke-width: 6;
+  stroke-opacity: 0.95;
+  animation: aura 2.8s ease-in-out infinite;
+}
+@keyframes aura {
+  50% {
+    fill-opacity: 0.2;
+  }
+}
+.contested-ring {
+  fill: rgba(255, 176, 32, 0.16);
+  stroke: #ffa20a;
+  stroke-width: 5;
+  stroke-dasharray: 12 9;
+  animation: flow 2.2s linear infinite;
+}
+.contested-badge circle {
+  fill: #ffa20a;
+  stroke: #fff;
+  stroke-width: 3;
+}
+.contested-badge path {
+  stroke: #fff;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.pact-marker ellipse {
+  fill: none;
+  stroke: #ffc53d;
+  stroke-width: 5;
+  stroke-dasharray: 3 9;
+  stroke-linecap: round;
+  animation: flow 1.2s linear infinite;
+}
+.beacon-rays ellipse {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-opacity: 0.55;
+  animation: pulse-ring 2s ease-in-out infinite;
+}
+.beacon-rays ellipse:nth-child(2) {
+  animation-delay: 0.3s;
+}
+.beacon-rays ellipse:nth-child(3) {
+  animation-delay: 0.6s;
+}
+@keyframes pulse-ring {
+  50% {
+    stroke-opacity: 0.15;
+  }
+}
+
+.value-badge rect {
+  fill: #ffffff;
+  stroke: #cfe4f7;
+  stroke-width: 2;
+}
+.value-badge text {
+  font: 800 17px var(--font-display);
+  fill: #1f5fb8;
+}
+.value-badge--boost rect {
+  fill: #ffb020;
+  stroke: #fff;
+}
+.value-badge--boost text {
+  fill: #fff;
+}
+
+.node-label {
+  font: 700 19px var(--font-display);
+  letter-spacing: 0.02em;
+  fill: #0f2a5c;
+  paint-order: stroke;
+  stroke: rgba(255, 255, 255, 0.9);
+  stroke-width: 6px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.chip-count {
+  font: 800 22px var(--font-display);
+  fill: #ffffff;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.chip {
+  pointer-events: none;
+}
+
+.arrow-preview path {
+  fill: none;
+  stroke-width: 7;
+  stroke-dasharray: 3 14;
+  stroke-linecap: round;
+  animation: flow 0.9s linear infinite;
+  filter: drop-shadow(0 2px 3px rgba(0, 40, 100, 0.25));
+}
+
+.fx-label {
+  font: 800 20px var(--font-display);
+  fill: #ffffff;
+  paint-order: stroke;
+  stroke: #1a2b55;
+  stroke-width: 5px;
+  letter-spacing: 0.06em;
+}
+.fx-label--gold {
+  font-size: 30px;
+  fill: #ffd25a;
+}
+.score-float {
+  font: 800 24px var(--font-display);
+  fill: #fff;
+}
+
+/* facility details */
+.spin {
+  animation: spin 3.2s linear infinite;
+}
+.spin-slow {
+  animation: spin 18s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.blink {
+  animation: blink 1.6s ease-in-out infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.signal-waves circle {
+  fill: none;
+  stroke: #ffb04a;
+  stroke-width: 2;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wave 2.4s ease-out infinite;
+}
+.signal-waves circle:nth-child(2) {
+  animation-delay: 1.2s;
+}
+@keyframes wave {
+  from {
+    transform: scale(0.4);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+.flow line {
+  stroke: #ffffff;
+  stroke-opacity: 0.8;
+  stroke-width: 2;
+  stroke-dasharray: 5 9;
+  animation: flow-in 0.9s linear infinite;
+}
+.flow--fall line {
+  stroke-width: 2.5;
+  animation-duration: 0.6s;
+}
+.steam circle {
+  fill: #ffffff;
+  opacity: 0.8;
+  animation: steam 3s ease-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.steam circle:nth-child(2) {
+  animation-delay: 1.4s;
+}
+@keyframes steam {
+  from {
+    transform: translateY(0) scale(0.6);
+    opacity: 0.85;
+  }
+  to {
+    transform: translateY(-38px) scale(1.9);
+    opacity: 0;
+  }
+}
+.train {
+  animation: train 7s ease-in-out infinite;
+}
+@keyframes train {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(26px, 13px);
+  }
+}
+.halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: halo 4s ease-in-out infinite;
+}
+.halo--rev {
+  animation-direction: reverse;
+}
+@keyframes halo {
+  50% {
+    transform: scale(1.12);
+    opacity: 0.7;
+  }
+}
+.pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.45);
+    opacity: 0.7;
+  }
+}
+.beam {
+  stroke: #7fe8ff;
+  stroke-width: 2.5;
+  stroke-dasharray: 3 7;
+  animation: flow-in 0.8s linear infinite;
+}
+.flag-wave {
+  animation: flag 2.6s ease-in-out infinite;
+}
+@keyframes flag {
+  50% {
+    transform: skewY(-4deg) scaleX(0.94);
+  }
+}
+
+@media (max-width: 720px) {
+  .node-label {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board *,
+  .board {
+    animation: none !important;
+  }
+}

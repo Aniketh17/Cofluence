@@ -1,0 +1,23 @@
+CONFLUENCE — CLAUDE HANDOFF PACKAGE
+Version: 1.0
+Prepared: 9 December 2026
+
+FILES TO GIVE CLAUDE TOGETHER
+1. CONFLUENCE_Claude_Master_Development_Prompt_v1.0.docx
+   (or use the .md version instead; do not need to attach both)
+2. CONFLUENCE_Design_and_Technical_Specification_v2.2.docx
+   (or use the .md version instead; do not need to attach both)
+3. confluence_visual_reference.webp
+
+RECOMMENDED FIRST MESSAGE TO CLAUDE
+"Please read all three supplied files completely. Follow the Master Development Prompt's source-of-truth hierarchy. Your first deliverable must be CONFLUENCE_PREFLIGHT_REPORT.md only. Do not write application code, create migrations, or deploy anything until I have reviewed the blocking decisions and explicitly approved Phase 0."
+
+IMPORTANT
+- The Master Development Prompt is the implementation instruction.
+- The Design and Technical Specification v2.2 is the detailed product source of truth, except where the Master Prompt records a later explicit decision.
+- The visual reference image is the primary reference for the bright, light, colourful Shattered World direction.
+- Do not ask Claude to build the whole game in one step.
+- Do not allow Claude to guess unresolved rules. The prompt includes a blocking-decision gate.
+- The first Claude response should be a preflight report, not code.
+
+The Markdown versions are provided for easy copy/paste and source editing. The PNG version of the visual reference is included for Markdown preview compatibility.

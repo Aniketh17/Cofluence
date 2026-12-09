@@ -1,0 +1,40 @@
+# Architecture
+
+## Overview
+
+```
+Browser (React SPA)  ──HTTPS──▶  Worker (src/server/worker.ts)
+     │                              ├─ static assets (dist/, SPA fallback)
+     │                              ├─ POST /api/rooms, GET /api/rooms/:code, POST /api/rooms/:code/join
+     └──WebSocket /api/rooms/:code/ws──▶ RoomObject (one Durable Object per room code)
+                                    └─ RegistryObject "global" (room codes, 12-seat global cap, lookup rate limits)
+```
+
+Everything runs on Cloudflare Workers Free: a single Worker that serves the static assets and the API, plus two SQLite-backed Durable Object classes. Nothing else is involved: no database, KV, queue or paid add-on.
+
+## Layers
+
+- **`src/domain/`** is the rules engine. It is pure and deterministic: all randomness comes from a serialisable `mulberry32` RNG stored in the match state, so any match can be replayed exactly. `advance()` is idempotent, which makes duplicate or late Durable Object alarms harmless. The engine has no I/O, so tests, the simulator and the server all run the same code.
+- **`src/shared/`** holds the versioned wire protocol (`v: 1`). `parseClientMessage` validates every field of every incoming message, and anything malformed is dropped. `view.ts` defines the per-player view types.
+- **`src/server/`**
+  - `RoomObject` keeps the whole room state as one JSON row in SQLite. It uses the hibernation WebSocket API (`acceptWebSocket`, and an auto-response to `ping` so heartbeats don't wake it) and a single alarm set to the earliest pending deadline: phase end, grace expiry, rematch end or idle expiry.
+  - `RegistryObject` issues unique room codes, enforces the global seat cap atomically (seats held in a reconnection grace period still count), and rate-limits code guessing to 25 failed lookups per IP per 10 minutes.
+- **`src/client/`** is a React 19 + motion app.
+  - The board is hand-built isometric SVG.
+  - Sound is synthesized with Web Audio, so there are no audio files.
+  - `useRoom` owns the socket: it authenticates first, sends a heartbeat every 20 s, reconnects with backoff, and queues commands while offline.
+
+## Privacy model
+
+- **Tokens.** Joining returns a random 256-bit token. The server stores only its SHA-256 hash. The token travels in the first WebSocket message, never in a URL, so it never appears in logs or browser history. The client keeps it in `localStorage` for that room only.
+- **Views.** The server builds a separate view for each player. The secret objective, the pending action and PACT proposals appear only in the views of the players they belong to. Everyone sees the other players' locked/unlocked status, but never their actions until the reveal. `scripts/e2e.ts` checks all of this against a live server.
+- **Data lifetime.** There is no persistent match history. Results live in memory until the room moves on, a rematch deletes all match data, and a closing room runs `deleteAll()` on its storage. Nothing logs credentials, objectives or unrevealed actions.
+- **Origin checks.** Every state-changing request is checked for same origin.
+
+## Timing
+
+The server owns the clock. Each phase has a deadline. Clients sync an offset from `serverNow` in each state message and draw countdowns locally. `TIME_SCALE` (a Worker var, default `1`) scales every phase, which lets the e2e test run whole matches in seconds.
+
+## Reconnection
+
+If a socket drops, the seat is held for 2 minutes (`GRACE_MS`) and the player is shown as disconnected. If they reconnect with their stored token, the same seat is restored with full state. After the grace period, the player departs, using the same rules as Leave.

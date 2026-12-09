@@ -1,0 +1,28 @@
+{
+  // CONFLUENCE: Cloudflare Workers Free only. Do not add paid products or a custom domain.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "confluence",
+  "main": "./src/server/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "RoomObject" },
+      { "name": "REGISTRY", "class_name": "RegistryObject" },
+    ],
+  },
+  // SQLite-backed Durable Objects are the storage backend available on Workers Free.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject", "RegistryObject"] }],
+  "vars": {
+    // Multiplies every phase duration. 1 in production; e2e tests run faster.
+    "TIME_SCALE": "1",
+  },
+  "observability": { "enabled": false },
+}
