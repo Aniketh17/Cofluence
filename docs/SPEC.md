@@ -95,6 +95,7 @@ The server randomises only what doesn't affect fairness: which seat gets which H
 - **Growth** at the end of every turn:
   - Each owned territory below 3 troops gains +1.
   - Each Home Base gains +2, up to 6.
+  - **Recovery (H-17):** a player who owns 3 or fewer territories (Home Base included, CORE not counted) gets +3 on their Home Base, up to 8, instead. Counted after battles and conquests, just before growth.
   - The CORE grows like a normal territory (§9).
 - **Maximum on any territory: 8.** Only REINFORCE (and mission rewards, §11) can raise a territory above its growth limit.
 - An owned territory always has at least 1 troop. A source must keep 1, so it can send at most `troops − 1`.
@@ -124,6 +125,7 @@ No player ever sees another player's orders before they are revealed. Click orde
 | REINFORCE                                        | May repeat. Destinations are capped at 8 troops; any overflow stays at the source.                                                                                                                                                 |
 | One source used by several orders                | Allowed, but the total sent never exceeds `troops − 1`. Troops reinforced in this turn may attack or conquer this turn, but not be reinforced onward (IMPL: I-10). A set that would overspend is refused when placed (IMPL: I-06). |
 | Troop amounts                                    | ATTACK and REINFORCE default to "all but 1", with a stepper to change it (IMPL)                                                                                                                                                    |
+| Overspending (H-14)                              | Refused when placed, never silently reduced. The planner shows the troops free at the source, those already committed to the player's other orders, and the reason an order is refused. The server checks again at resolution.     |
 | Orders that fail validation at the deadline      | Dropped and listed in that player's turn report                                                                                                                                                                                    |
 
 ## 6. Commands — LOCKED
@@ -262,10 +264,12 @@ Combat is deterministic: there are no dice. Each attacked territory is resolved 
 
 Phase 5 simulation must show that every mission can be completed at every player count. In a 2-player game, Diplomat cannot be completed, because Joint Strikes need a third player as the target. It will not be dealt in 2-player games (IMPL, logged).
 
-## 12. Events — LOCKED pool (see OPEN-1 on repeats)
+## 12. Events — LOCKED principles (H-16), pool to be completed
 
 - One public event per turn from turn 2, shown at the start of planning.
+- **No event repeats within a match.** The deck is dealt at match start without replacement.
 - Core Tremor never appears before turn 5.
+- The pool must hold at least 19 events (a 20-turn match uses 19). The 8 below are approved; 11 more are proposed in `DECISIONS.md` and await approval. Reshuffling is not allowed.
 
 | Event             | Effect this turn                                                                             |
 | ----------------- | -------------------------------------------------------------------------------------------- |
@@ -278,12 +282,22 @@ Phase 5 simulation must show that every mission can be completed at every player
 | Core Tremor       | An unheld CORE's guardian is 4. A held CORE cannot be fortified.                             |
 | Calm Waters       | No effect                                                                                    |
 
-## 13. No elimination and recovery — LOCKED requirement, recovery rule OPEN-2
+## 13. No elimination, recovery and leaving — LOCKED (H-13, H-17)
 
 - Home Bases can never be attacked or captured, and never stop growing (+2 a turn, up to 6).
 - A player therefore always owns at least one territory and can always issue a legal order: REINFORCE or ATTACK from home, or CONQUER next to home.
 - Rally Call gives occasional catch-up.
-- Additional deterministic recovery: proposed in OPEN-2. Testing must show that no player can become permanently unable to act.
+- **Recovery growth** (§3): with 3 or fewer territories, the Home Base grows +3 up to 8 instead of +2 up to 6. It stops automatically at 4 territories. Testing must show that no player can become permanently unable to act, and that recovery can't be farmed.
+
+### 13.1 Leaving a match (forfeit)
+
+- Leaving voluntarily is an immediate **forfeit**. The game asks for a clear confirmation first.
+- A disconnected player keeps their seat for 2 minutes. If they don't reconnect in time, they depart and forfeit.
+- A departed player's ordinary territories become neutral with 0 troops; a CORE they held returns to its guardian.
+- Their Home Base becomes an **abandoned landmark**: no growth, no orders, and it counts for nothing (territories, CORE qualification, scoring). It still can't be attacked or conquered.
+- A departed player cannot rejoin that match and ranks last.
+- If exactly one active player remains, they **win by forfeit**. With two or more, the match continues.
+- This is a forfeit rule only. Normal play can never eliminate a player.
 
 ## 14. Match length and victory — LOCKED
 
@@ -299,6 +313,8 @@ Phase 5 simulation must show that every mission can be completed at every player
   - +2 per Joint Strike joined as the partner.
   - −2 per betrayal.
 - **Tie-breaks:** more territories, then more total troops, then a shared win.
+- **Forfeit:** if only one active player remains, they win (§13.1).
+- IMPL (I-19): until missions and PACTs exist, their Influence terms are 0. Territories exclude the CORE, which is worth its +5 instead.
 
 ## 15. Tutorial — LOCKED
 
