@@ -1,12 +1,8 @@
-# Revised mission proposal (OPEN-7)
+# Revised missions (was OPEN-7)
 
-**Status: proposal for the owner's approval. Nothing in this document is implemented.** The game still uses the approved missions in SPEC §11. Per the owner's direction (H-27):
+**Status: approved by the owner on 2026-12-10 (H-28 to H-30) and implemented** in `src/domain/conquest/missions.ts`, with tests in `tests/phase5.test.ts`. The approved choices are Avenger Option A, Breaker Option A and Bulwark with the 3-troop guard. Missions are still chosen during turn 1 (I-23), with no pre-match briefing. This document is kept as the record of each condition's reasoning, difficulty and exploits. The scripted rates below were measured before approval, are indicative only, and are not used to retune missions (H-30).
 
-- one secret secondary mission per player;
-- the reward stays +3 Influence and +3 troops on the Home Base, once;
-- missions stay secondary to territory and the CORE.
-
-The directions in the owner's review are applied below, and each mission shows the four things asked for: its exact condition, expected difficulty, player counts and potential exploits.
+Per the owner's direction (H-27), there is one secret secondary mission per player, the reward stays +3 Influence and +3 troops on the Home Base once, and missions stay secondary to territory and the CORE. Each mission below shows its exact condition, expected difficulty, player counts and potential exploits.
 
 ## How to read the difficulty column
 
@@ -16,7 +12,7 @@ The directions in the owner's review are applied below, and each mission shows t
 - **Scripted rate** is the share of seats whose scripted play would have met the condition by the end of the match, in 1,800 matches of `npm run simulate`. The table "Proposed mission conditions" in `docs/SIMULATION_REPORT.md` has each player count.
 - **These rates are indicative only, not human-game evidence (H-27).** The scripted policies trade land far less than people do, so every aggressive or defensive mission is understated.
 
-## The proposed table
+## The approved table
 
 Unchanged throughout:
 
@@ -51,9 +47,10 @@ Unchanged throughout:
   | Breaker                    | 1–6%         | 2–12%                 |
 
 - **Breaker stays the hardest** even with Option A, because scripted players rarely stack 5+ troops against a well-held territory. Human players stack deliberately, so it should be easier in real games. If playtests confirm it stays rare, the next step would be "at least 3 troops" instead of 4.
+- **Correction after approval.** The pre-approval Breaker figure (2–12%) wrongly included captures of a CORE held by another player, which the approved condition excludes. Measured as implemented, Breaker is 1 / 3 / 5 / 6 / 7% (2P → 6P) in the same 1,800 matches (`docs/SIMULATION_REPORT.md`). As agreed (H-30), this does not reopen the condition; playtests decide.
 - **2-player games remain the hardest for the contact missions** (Raider, Bulwark, Avenger, Breaker): the two Home Bases are farthest apart and the scripted 2-player games trade very little land.
 
-## Alternatives offered for the owner's choice
+## Alternatives offered (not chosen)
 
 - **Avenger, Option B (defensive):** recapture a territory an opponent took from you, **or** end 3 turns in a row without losing a territory while owning at least 8.
   - It keeps the Defence flavour.
@@ -71,20 +68,14 @@ Unchanged throughout:
 4. **Events.** The approved events change some thresholds for one turn: War Drums, Blitz and Exhaustion change battle strength; Lull blocks attacks on ordinary land; Land Rush and Frontier Fever change CONQUER. A capture or repel under any event counts like any other.
 5. **Dealing.** Unchanged: 2 missions from different categories, choose 1. The categories stay as shown, including Avenger in Defence, so Bulwark and Avenger are still never dealt together.
 
-## Question for the owner
+## Owner decisions (2026-12-10)
 
-**When is the mission chosen?** The review says "selected before the match". The current build (I-23, logged in Phase 5) deals the two cards when the match starts and lets each player choose during turn 1; anyone who hasn't chosen keeps the first card. Progress counts from turn 1 either way, so choosing during turn 1 costs nothing. Options:
+1. Avenger: Option A approved.
+2. Breaker: Option A approved (fortified capture, or a garrison of at least 4; the CORE doesn't count).
+3. Bulwark: the 3-troop guard approved.
+4. Mission choice: keep I-23. Choose during turn 1; progress counts from turn 1; no pre-match briefing.
+5. One secret mission per player; no easy-plus-hard pairing. Reward unchanged: +3 Influence and +3 troops.
+6. Pathfinder, Heartland, Vanguard, Raider and Diplomat as in the table above.
+7. No further scripted tuning: balance is judged in real playtests, and a mission changes only if it proves impossible, exploitable or genuinely unbalanced.
 
-- **(a) Keep I-23** (recommended): no new phase in the turn flow.
-- **(b) Add a short pre-match briefing** (for example 20 seconds) before turn 1 in which players choose. It's closer to the wording, but adds a phase to the approved turn structure.
-
-## What happens on approval
-
-Implementing the approved table means:
-
-- changing the targets and conditions in `src/domain/conquest/missions.ts`;
-- adding the counters for the Avenger and Breaker alternatives and the Bulwark guard (already measured in `scripts/simulate.ts`);
-- updating SPEC §11, the in-game texts and the rules reference;
-- extending `tests/phase5.test.ts`: every mission completed on all 5 boards, each exploit guard, and each "doesn't count" case.
-
-Nothing else in the game changes.
+Implementation details are I-37 to I-40 in `docs/DECISIONS.md`.

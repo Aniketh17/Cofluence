@@ -16,6 +16,7 @@ import { Modal, Btn } from "../components/ui.tsx";
 import { getLayout } from "../../domain/hex/layout.ts";
 import { createGame } from "../../domain/conquest/game.ts";
 import { EVENTS, EVENT_IDS } from "../../domain/conquest/events.ts";
+import { MISSIONS, MISSION_IDS } from "../../domain/conquest/missions.ts";
 import { HexMap } from "../map/HexMap.tsx";
 import { seatStyle } from "../play/describe.ts";
 
@@ -277,14 +278,18 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
           <li>
             Completing it once gives <b>+3 Influence</b> and <b>+3 troops</b> on your Home Base (up to 8).
           </li>
-          <li>
-            Pathfinder: conquer 5 neutral territories. Heartland: a connected group of 8 including your Home
-            Base. Raider: capture 2 territories from opponents. Breaker: win an attack on a fortified
-            territory. Bulwark: repel 2 attacks. Avenger: recapture a territory an opponent took from you.
-            Vanguard: be qualified for the CORE at a turn end. Diplomat: 2 successful Joint Strikes (not in
-            2-player games).
-          </li>
         </ul>
+        <dl className="rules-events">
+          {MISSION_IDS.map((id) => (
+            <div key={id}>
+              <dt>{MISSIONS[id].name}</dt>
+              <dd>
+                {MISSIONS[id].text}
+                {id === "diplomat" && " Not dealt in 2-player games."}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </section>
       <section>
         <h3>PACTs</h3>

@@ -6,7 +6,13 @@
  * their mission (during the first planning phase, I-23) never changes what counts.
  */
 import type { TurnReport } from "./resolve.ts";
-import { connectedToHome, qualification, type BoardState, type Territory } from "./targets.ts";
+import {
+  connectedToHome,
+  qualification,
+  territoryCount,
+  type BoardState,
+  type Territory,
+} from "./targets.ts";
 
 export type MissionId =
   "pathfinder" | "heartland" | "raider" | "breaker" | "bulwark" | "avenger" | "vanguard" | "diplomat";
@@ -14,6 +20,10 @@ export type MissionCategory = "expansion" | "aggression" | "defence" | "core" | 
 
 export const MISSION_INFLUENCE = 3;
 export const MISSION_TROOPS = 3;
+/** Bulwark: the smallest attacking side whose repel counts (H-28). */
+export const BULWARK_MIN_SENT = 3;
+/** Breaker: the smallest garrison whose capture counts without a FORTIFY (H-28). */
+export const BREAKER_MIN_GARRISON = 4;
 
 export interface MissionDef {
   name: string;
@@ -28,32 +38,37 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   pathfinder: {
     name: "Pathfinder",
     category: "expansion",
-    text: "Conquer 5 neutral territories.",
-    target: 5,
+    text: "Conquer 7 neutral territories.",
+    target: 7,
   },
   heartland: {
     name: "Heartland",
     category: "expansion",
-    text: "Own a connected group of 8 territories that includes your Home Base.",
-    target: 8,
+    text: "Own a connected group of 10 territories that includes your Home Base (the CORE doesn't count).",
+    target: 10,
   },
   raider: {
     name: "Raider",
     category: "aggression",
-    text: "Capture 2 territories from opponents.",
-    target: 2,
+    text: "Capture a territory from an opponent.",
+    target: 1,
   },
   breaker: {
     name: "Breaker",
     category: "aggression",
-    text: "Win an attack against a fortified territory.",
+    text: "Capture a fortified territory, or a territory holding at least 4 troops (the CORE doesn't count).",
     target: 1,
   },
-  bulwark: { name: "Bulwark", category: "defence", text: "Repel 2 attacks.", target: 2 },
+  bulwark: {
+    name: "Bulwark",
+    category: "defence",
+    text: "Repel an attack in which the attacking side sent at least 3 troops.",
+    target: 1,
+  },
   avenger: {
     name: "Avenger",
     category: "defence",
-    text: "Recapture a territory an opponent took from you.",
+    text: "Recapture a territory an opponent took from you, or capture a territory from a player who owned more territories than you at the start of that turn.",
     target: 1,
   },
   vanguard: {
@@ -65,8 +80,8 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   diplomat: {
     name: "Diplomat",
     category: "pact",
-    text: "Complete 2 successful Joint Strikes.",
-    target: 2,
+    text: "Complete a successful Joint Strike.",
+    target: 1,
   },
 };
 
@@ -77,12 +92,14 @@ export interface MissionStats {
   conquered: number;
   /** Territories captured from an opponent by ATTACK (the captor of a Joint Strike gets it). */
   captured: number;
-  /** Attacks won against a fortified territory. */
-  fortifiedWins: number;
-  /** Battles on the player's territory in which the defence held. */
+  /** Breaker: captures of an opponent's territory that was fortified or held at least 4 troops (CORE excluded). */
+  breaks: number;
+  /** Bulwark: battles on the player's territory that the defence held against a side that sent at least 3. */
   repelled: number;
   /** Territories an opponent took from the player that the player owns again. */
   recaptured: number;
+  /** Captures from a player who owned more territories than the captor at the start of that turn. */
+  upsets: number;
   /** Largest connected group including the Home Base seen at a turn end. */
   heartland: number;
   /** Qualified for a CORE assault at some turn end. */
@@ -104,9 +121,10 @@ export interface MissionState {
 export const emptyStats = (): MissionStats => ({
   conquered: 0,
   captured: 0,
-  fortifiedWins: 0,
+  breaks: 0,
   repelled: 0,
   recaptured: 0,
+  upsets: 0,
   heartland: 1,
   qualified: false,
   jointWins: 0,
@@ -140,9 +158,9 @@ export function missionProgress(id: MissionId, s: MissionStats): number {
     pathfinder: s.conquered,
     heartland: s.heartland,
     raider: s.captured,
-    breaker: s.fortifiedWins,
+    breaker: s.breaks,
     bulwark: s.repelled,
-    avenger: s.recaptured,
+    avenger: s.recaptured + s.upsets,
     vanguard: s.qualified ? 1 : 0,
     diplomat: s.jointWins,
   }[id];
@@ -164,9 +182,12 @@ export function recordTurn(
   active: readonly boolean[],
 ): void {
   for (const c of report.conquests) if (c.winner !== null) states[c.winner]!.stats.conquered += 1;
+  const start: BoardState = { layout: after.layout, territories: before, turn: after.turn };
   for (const b of report.battles) {
     if (b.captor === null) {
-      if (b.defender !== null && b.sides.length > 0) states[b.defender]!.stats.repelled += 1;
+      // Bulwark (H-28): a token attack of 1 or 2 troops doesn't count.
+      if (b.defender !== null && b.sides.some((x) => x.sent >= BULWARK_MIN_SENT))
+        states[b.defender]!.stats.repelled += 1;
       continue;
     }
     const s = states[b.captor]!.stats;
@@ -174,8 +195,10 @@ export function recordTurn(
       s.captured += 1;
       const lost = states[b.defender]!.lost;
       if (!lost.includes(b.target)) lost.push(b.target);
+      if (b.target !== after.layout.coreId && (b.fortified || b.garrison >= BREAKER_MIN_GARRISON))
+        s.breaks += 1;
+      if (territoryCount(start, b.defender) > territoryCount(start, b.captor)) s.upsets += 1;
     }
-    if (b.fortified) s.fortifiedWins += 1;
     const side = b.sides.find((x) => x.seats[0] === b.captor);
     if (side && side.seats.length === 2) for (const seat of side.seats) states[seat]!.stats.jointWins += 1;
   }

@@ -250,26 +250,27 @@ IMPL: the turn's event (§12) is part of the start-of-turn board, so validation 
   - A PACT never adds orders and never moves troops by itself.
 - IMPL (I-25, I-27): proposals and accepted Joint Strikes are private to the two players until the reveal; an accepted Truce is public and covers the turn it is accepted and the next; the proposer must be able to attack the Joint Strike target.
 
-## 11. Secret missions — LOCKED baseline
+## 11. Secret missions — LOCKED (H-28, H-29; approved 2026-12-10)
 
-- Before the match, each player is dealt 2 missions from different categories and chooses 1, privately.
+- Each player is dealt 2 missions from different categories and chooses 1, privately. One mission per player.
 - The chosen mission can be reopened at any time during play.
 - It stays hidden from opponents until the results screen.
-- IMPL (I-23, I-24, I-26): the choice is made during turn 1 (whoever has not chosen keeps the first card); a rival's mission Influence is hidden until the results; how each mission is counted is listed in I-26.
+- IMPL (I-23, I-24, I-26, H-29): the choice is made during turn 1 (whoever has not chosen keeps the first card), and progress counts from turn 1; there is no pre-match briefing phase. A rival's mission Influence is hidden until the results. How each mission is counted is in I-26 and I-37 to I-39.
 - **Reward** (once, at the end of the turn it is completed): **+3 Influence and +3 troops on the player's Home Base**. IMPL: capped at the 8-troop maximum, and any excess is lost.
+- Missions are secondary objectives. Their balance is judged in real multiplayer playtests, and a mission is changed only if it proves impossible, exploitable or genuinely unbalanced (H-30).
 
-| Mission    | Category   | Completed when                                                          |
-| ---------- | ---------- | ----------------------------------------------------------------------- |
-| Pathfinder | Expansion  | You have conquered 5 neutral territories                                |
-| Heartland  | Expansion  | You own a connected group of 8 territories that includes your Home Base |
-| Raider     | Aggression | You have captured 2 territories from opponents                          |
-| Breaker    | Aggression | You win an attack against a fortified territory                         |
-| Bulwark    | Defence    | You have repelled 2 attacks                                             |
-| Avenger    | Defence    | You recapture a territory an opponent took from you                     |
-| Vanguard   | CORE       | You are qualified for a CORE assault at the end of any turn             |
-| Diplomat   | PACT       | You complete 2 successful Joint Strikes                                 |
+| Mission    | Category   | Completed when                                                                                                                                          |
+| ---------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pathfinder | Expansion  | You have conquered 7 neutral territories (a standoff doesn't count)                                                                                     |
+| Heartland  | Expansion  | You own a connected group of 10 territories that includes your Home Base, at the end of a turn (the CORE doesn't count)                                 |
+| Raider     | Aggression | You capture a territory from an opponent                                                                                                                |
+| Breaker    | Aggression | You capture a fortified territory, or a territory holding at least 4 troops when the battle began. The CORE doesn't count                               |
+| Bulwark    | Defence    | You repel an attack in which the attacking side sent at least 3 troops                                                                                  |
+| Avenger    | Defence    | You recapture a territory an opponent took from you, or capture a territory from a player who owned more territories than you at the start of that turn |
+| Vanguard   | CORE       | You are qualified for a CORE assault (9 territories and the Home → Gate chain) at the end of any turn                                                   |
+| Diplomat   | PACT       | You complete a successful Joint Strike, as proposer or partner                                                                                          |
 
-Phase 5 simulation must show that every mission can be completed at every player count. In a 2-player game, Diplomat cannot be completed, because Joint Strikes need a third player as the target. It will not be dealt in 2-player games (IMPL, logged).
+Every mission can be completed at every player count; tests prove each one on all five boards. In a 2-player game, Diplomat cannot be completed, because Joint Strikes need a third player as the target, so it is not dealt in 2-player games (I-08). The reasoning, difficulty and known exploits for each condition are in `docs/MISSION_PROPOSAL.md`.
 
 ## 12. Events — LOCKED (H-16, H-21, H-24; pool approved 2026-12-10)
 

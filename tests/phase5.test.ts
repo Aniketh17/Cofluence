@@ -170,7 +170,7 @@ describe("secret missions (§11)", () => {
       1: [{ kind: "fortify", at: target }],
     });
     expect(g.territories[target]!.owner).toBe(0);
-    expect(g.missions[0]!.stats).toMatchObject({ captured: 1, fortifiedWins: 1 });
+    expect(g.missions[0]!.stats).toMatchObject({ captured: 1, breaks: 1 });
     expect(g.missions[1]!.lost).toContain(target);
     // Turn 2: seat 1 takes it back (Avenger), seat 0's counter-attack on b is repelled (Bulwark).
     put(g, a, 0, 3);
@@ -181,11 +181,12 @@ describe("secret missions (§11)", () => {
     expect(g.territories[target]!.owner).toBe(1);
     expect(g.missions[1]!.stats.recaptured).toBe(1);
     expect(g.missions[1]!.lost).not.toContain(target);
-    put(g, a, 0, 3);
+    put(g, a, 0, 4);
     put(g, target, 1, 4);
-    play(g, { 0: [{ kind: "attack", from: a, to: target, count: 2 }] });
-    put(g, a, 0, 3);
-    play(g, { 0: [{ kind: "attack", from: a, to: target, count: 2 }] });
+    play(g, { 0: [{ kind: "attack", from: a, to: target, count: 3 }] });
+    put(g, a, 0, 4);
+    put(g, target, 1, 4);
+    play(g, { 0: [{ kind: "attack", from: a, to: target, count: 3 }] });
     expect(g.missions[1]!.stats.repelled).toBe(2);
     expect(g.missions[1]!.completedTurn).not.toBeNull();
   });
@@ -194,18 +195,25 @@ describe("secret missions (§11)", () => {
     const g = createGame(2, 20, T0);
     const L = getLayout(2);
     assign(g, 1, "heartland");
-    // seat 1: a connected group of 8 including the Home Base
+    // seat 1: a connected group of 9, then 10, including the Home Base
     const group = [L.homes[1]!];
-    for (let i = 0; group.length < 8; i++) {
+    for (let i = 0; group.length < 10; i++) {
       const next = L.adjacency[group[i]!]!.filter(
-        (x) => !group.includes(x) && L.tiles[x]!.kind === "land" && g.territories[x]!.owner === null,
+        (x) =>
+          !group.includes(x) &&
+          (L.tiles[x]!.kind === "land" || L.tiles[x]!.kind === "gate") &&
+          g.territories[x]!.owner === null,
       );
-      for (const x of next) if (group.length < 8) group.push(x);
+      for (const x of next) if (group.length < 10) group.push(x);
     }
-    for (const id of group.slice(1)) put(g, id, 1, 1);
+    for (const id of group.slice(1, 9)) put(g, id, 1, 1);
     play(g, {});
-    expect(g.missions[1]!.stats.heartland).toBeGreaterThanOrEqual(8);
-    expect(g.missions[1]!.completedTurn).toBe(1);
+    expect(g.missions[1]!.stats.heartland).toBe(9);
+    expect(g.missions[1]!.completedTurn).toBeNull();
+    put(g, group[9]!, 1, 1);
+    play(g, {});
+    expect(g.missions[1]!.stats.heartland).toBe(10);
+    expect(g.missions[1]!.completedTurn).toBe(2);
   });
 
   // SPEC §11: every mission must be completable at every player count (Diplomat: 3+ players, I-08).
@@ -225,8 +233,8 @@ describe("secret missions (§11)", () => {
             const land = L.tiles.filter((t) => t.kind === "land" && g.territories[t.id]!.owner === null);
             const d = walkDistances(L, home);
             land.sort((x, y) => d[x.id]! - d[y.id]!);
-            // five CONQUERs, one per turn, each from a stocked neighbour
-            const picks = land.slice(0, 5).map((t) => t.id);
+            // seven CONQUERs, one per turn, each from a stocked neighbour
+            const picks = land.slice(0, 7).map((t) => t.id);
             for (const t of picks) {
               const src = L.adjacency[t]!.find(
                 (x) =>
@@ -240,9 +248,12 @@ describe("secret missions (§11)", () => {
           }
           case "heartland": {
             const group = [home];
-            for (let i = 0; group.length < 8; i++)
+            for (let i = 0; group.length < 10; i++)
               for (const x of L.adjacency[group[i]!]!)
-                if (group.length < 8 && !group.includes(x) && L.tiles[x]!.kind === "land") group.push(x);
+                // through the Gate where needed: on the 2-player board only 8 land tiles reach a Home Base
+                // without one (the CORE never counts)
+                if (group.length < 10 && !group.includes(x) && ["land", "gate"].includes(L.tiles[x]!.kind))
+                  group.push(x);
             for (const x of group.slice(1)) put(g, x, 0, 1);
             play(g, {});
             break;
@@ -262,9 +273,6 @@ describe("secret missions (§11)", () => {
             put(g, a, 0, 8);
             put(g, target, 1, 2);
             play(g, { 0: [atk(a, target, 5)] });
-            put(g, target, 0, 8);
-            put(g, b, 1, 2);
-            play(g, { 0: [atk(target, b, 5)] });
             break;
           case "breaker":
             put(g, a, 0, 8);
@@ -273,11 +281,9 @@ describe("secret missions (§11)", () => {
             play(g, { 0: [atk(a, target, 5)], 1: [{ kind: "fortify", at: target }] });
             break;
           case "bulwark":
-            for (let k = 0; k < 2; k++) {
-              put(g, target, 0, 4);
-              put(g, a, 1, 4);
-              play(g, { 1: [atk(a, target, 2)] });
-            }
+            put(g, target, 0, 4);
+            put(g, a, 1, 4);
+            play(g, { 1: [atk(a, target, 3)] });
             break;
           case "avenger":
             put(g, target, 0, 2);
@@ -289,15 +295,12 @@ describe("secret missions (§11)", () => {
             play(g, { 0: [atk(b, target, 5)] });
             break;
           case "diplomat":
-            for (const turnGap of [0, 1]) {
-              if (turnGap) play(g, {}); // the same pair can't strike two turns in a row
-              put(g, target, 2, 6);
-              put(g, a, 0, 6);
-              put(g, b, 1, 6);
-              expect(proposePact(g, 0, "joint", 1, target)).toEqual({ ok: true });
-              expect(answerPact(g, 1, g.pacts.proposals.at(-1)!.id, true)).toEqual({ ok: true });
-              play(g, { 0: [atk(a, target, 4)], 1: [atk(b, target, 4)] });
-            }
+            put(g, target, 2, 6);
+            put(g, a, 0, 6);
+            put(g, b, 1, 6);
+            expect(proposePact(g, 0, "joint", 1, target)).toEqual({ ok: true });
+            expect(answerPact(g, 1, g.pacts.proposals.at(-1)!.id, true)).toEqual({ ok: true });
+            play(g, { 0: [atk(a, target, 4)], 1: [atk(b, target, 4)] });
             break;
         }
         const m = g.missions[0]!;
@@ -316,6 +319,177 @@ describe("secret missions (§11)", () => {
     play(g, {});
     const row = standings(g).find((r) => r.seat === 0)!;
     expect(row.influence - row.missionInfluence).toBe(row.territories);
+  });
+});
+
+// ─── approved mission conditions (H-28) ──────────────────────────────────────────────────────
+
+describe("approved mission conditions (H-28)", () => {
+  const atk = (from: number, to: number, count: number): Order => ({ kind: "attack", from, to, count });
+  /** Gives a seat this many extra neutral land territories, far from the strike spot. */
+  function pad(g: GameState, seat: number, count: number, avoid: number[]) {
+    const L = getLayout(g.players);
+    const free = L.tiles.filter(
+      (t) => t.kind === "land" && g.territories[t.id]!.owner === null && !avoid.includes(t.id),
+    );
+    for (const t of free.slice(-count)) put(g, t.id, seat, 1);
+  }
+
+  it("targets: Pathfinder 7, Heartland 10, one of each other mission", () => {
+    expect(Object.fromEntries(MISSION_IDS.map((id) => [id, MISSIONS[id].target]))).toEqual({
+      pathfinder: 7,
+      heartland: 10,
+      raider: 1,
+      breaker: 1,
+      bulwark: 1,
+      avenger: 1,
+      vanguard: 1,
+      diplomat: 1,
+    });
+  });
+
+  it("Raider completes with a single capture", () => {
+    const g = createGame(3, 20, T0);
+    const { target, a } = strikeSpot(g);
+    assign(g, 0, "raider");
+    put(g, a, 0, 8);
+    put(g, target, 1, 2);
+    play(g, { 0: [atk(a, target, 5)] });
+    expect(g.missions[0]!.completedTurn).toBe(1);
+  });
+
+  it("Bulwark: a repelled attack of 1 or 2 troops doesn't count; one of 3 does", () => {
+    const g = createGame(3, 20, T0);
+    const { target, a } = strikeSpot(g);
+    assign(g, 1, "bulwark");
+    put(g, target, 1, 4);
+    put(g, a, 0, 4);
+    play(g, { 0: [atk(a, target, 2)] });
+    expect(g.territories[target]!.owner).toBe(1);
+    expect(g.missions[1]!.stats.repelled).toBe(0);
+    expect(g.missions[1]!.completedTurn).toBeNull();
+    put(g, target, 1, 4);
+    put(g, a, 0, 4);
+    play(g, { 0: [atk(a, target, 3)] });
+    expect(g.territories[target]!.owner).toBe(1);
+    expect(g.missions[1]!.completedTurn).toBe(2);
+  });
+
+  it("Breaker: a fortified capture counts, and so does an unfortified garrison of 4", () => {
+    const g = createGame(3, 20, T0);
+    const { target, a } = strikeSpot(g);
+    assign(g, 0, "breaker");
+    put(g, a, 0, 8);
+    put(g, target, 1, 4);
+    play(g, { 0: [atk(a, target, 7)] });
+    expect(g.territories[target]!.owner).toBe(0);
+    expect(g.missions[0]!.completedTurn).toBe(1);
+  });
+
+  it("Breaker: an unfortified garrison of 3 doesn't count", () => {
+    const g = createGame(3, 20, T0);
+    const { target, a } = strikeSpot(g);
+    assign(g, 0, "breaker");
+    put(g, a, 0, 8);
+    put(g, target, 1, 3);
+    play(g, { 0: [atk(a, target, 7)] });
+    expect(g.territories[target]!.owner).toBe(0);
+    expect(g.missions[0]!.stats.breaks).toBe(0);
+    expect(g.missions[0]!.completedTurn).toBeNull();
+  });
+
+  it("Breaker: capturing the CORE never counts, fortified or held by 4+", () => {
+    const g = createGame(2, 20, T0);
+    const L = getLayout(2);
+    assign(g, 0, "breaker");
+    // turn 5: the CORE is open to attack (H-20); seat 0 is qualified (9 territories and the chain)
+    for (let k = 0; k < 4; k++) play(g, {});
+    const path = routeOf(L, 0);
+    const gate = path.at(-1)!;
+    for (const x of path.slice(1)) put(g, x, 0, 2);
+    const d = walkDistances(L, L.homes[0]!);
+    const extra = L.tiles
+      .filter((t) => t.kind === "land" && g.territories[t.id]!.owner === null)
+      .sort((x, y) => d[x.id]! - d[y.id]!);
+    for (const t of extra.slice(0, 9 - path.length)) put(g, t.id, 0, 2);
+    put(g, gate, 0, 8);
+    put(g, L.coreId, 1, 4);
+    g.core = { holder: 1, hold: 0 };
+    // a held CORE with 4 troops (and fortified by its holder) falls to 7 sent
+    play(g, { 0: [atk(gate, L.coreId, 7)], 1: [{ kind: "fortify", at: L.coreId }] });
+    const battle = g.lastReport!.battles.find((b) => b.target === L.coreId)!;
+    expect(battle.captor).toBe(0);
+    expect(battle.fortified).toBe(true);
+    expect(g.missions[0]!.stats.breaks).toBe(0);
+    expect(g.missions[0]!.completedTurn).toBeNull();
+  });
+
+  it("Avenger: capturing from a player who owned more territories at the start of the turn counts", () => {
+    const g = createGame(3, 20, T0);
+    const { target, a, b } = strikeSpot(g);
+    assign(g, 0, "avenger");
+    put(g, a, 0, 8);
+    put(g, target, 1, 2);
+    put(g, b, 1, 2);
+    pad(g, 1, 2, [target, a, b]);
+    play(g, { 0: [atk(a, target, 5)] });
+    expect(g.missions[0]!.stats.upsets).toBe(1);
+    expect(g.missions[0]!.completedTurn).toBe(1);
+  });
+
+  it("Avenger: capturing from a player with the same or fewer territories doesn't count", () => {
+    const g = createGame(3, 20, T0);
+    const { target, a } = strikeSpot(g);
+    assign(g, 0, "avenger");
+    put(g, a, 0, 8);
+    put(g, target, 1, 2);
+    // seat 0: Home + a = 2; seat 1: Home + target = 2
+    play(g, { 0: [atk(a, target, 5)] });
+    expect(g.territories[target]!.owner).toBe(0);
+    expect(g.missions[0]!.stats.upsets).toBe(0);
+    expect(g.missions[0]!.completedTurn).toBeNull();
+  });
+
+  it("Avenger: a recapture counts even when the captor is the larger player", () => {
+    const g = createGame(3, 20, T0);
+    const { target, a, b } = strikeSpot(g);
+    assign(g, 0, "avenger");
+    put(g, target, 0, 2);
+    put(g, b, 1, 8);
+    play(g, { 1: [atk(b, target, 5)] });
+    expect(g.territories[target]!.owner).toBe(1);
+    pad(g, 0, 4, [target, a, b]);
+    put(g, a, 0, 8);
+    put(g, target, 1, 2);
+    play(g, { 0: [atk(a, target, 5)] });
+    expect(g.missions[0]!.stats).toMatchObject({ recaptured: 1, upsets: 0 });
+    expect(g.missions[0]!.completedTurn).toBe(2);
+  });
+
+  it("Diplomat completes with one successful Joint Strike, for both partners", () => {
+    const g = createGame(3, 20, T0);
+    const { target, a, b } = strikeSpot(g);
+    assign(g, 0, "diplomat");
+    assign(g, 1, "diplomat");
+    put(g, target, 2, 6);
+    put(g, a, 0, 6);
+    put(g, b, 1, 6);
+    expect(proposePact(g, 0, "joint", 1, target)).toEqual({ ok: true });
+    expect(answerPact(g, 1, g.pacts.proposals[0]!.id, true)).toEqual({ ok: true });
+    play(g, { 0: [atk(a, target, 4)], 1: [atk(b, target, 4)] });
+    expect(g.missions[0]!.completedTurn).toBe(1);
+    expect(g.missions[1]!.completedTurn).toBe(1);
+  });
+
+  it("Pathfinder: 6 CONQUERs are not enough, the 7th completes it", () => {
+    const g = createGame(2, 20, T0);
+    assign(g, 0, "pathfinder");
+    g.missions[0]!.stats.conquered = 6;
+    play(g, {});
+    expect(g.missions[0]!.completedTurn).toBeNull();
+    g.missions[0]!.stats.conquered = 7;
+    play(g, {});
+    expect(g.missions[0]!.completedTurn).toBe(2);
   });
 });
 

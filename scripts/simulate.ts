@@ -136,23 +136,6 @@ interface Stats {
   jointWon: number;
 }
 
-/**
- * OPEN-7 evidence only: how often each condition of the revised mission proposal
- * (docs/MISSION_PROPOSAL.md) would have been met. Nothing here changes a mission in the game.
- */
-const PROPOSED = [
-  "Pathfinder 7",
-  "Heartland 10",
-  "Vanguard",
-  "Raider 1",
-  "Bulwark 1",
-  "Bulwark 1 (3+ sent)",
-  "Diplomat 1",
-  "Avenger (A)",
-  "Breaker (A)",
-] as const;
-const proposedAgg: Record<number, { seats: number; met: Record<string, number> }> = {};
-
 /** Per-event evidence (SPEC §12), all player counts and lengths together. */
 const eventAgg: Record<
   string,
@@ -215,10 +198,6 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
   const dip = new Array<boolean>(n).fill(false);
   const back = new Array<boolean>(n).fill(false);
   let now = 0;
-  // OPEN-7 evidence: the extra conditions the revised proposal would count.
-  const challenger = new Array<boolean>(n).fill(false);
-  const breakerAlt = new Array<boolean>(n).fill(false);
-  const bigRepels = new Array<number>(n).fill(0);
   while (g.phase !== "ended") {
     const board: BoardState = boardOf(g);
     const forced = scriptJoint(g, layout, pol, rnd, st);
@@ -246,18 +225,6 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
     const before = g.territories.map((t) => ({ ...t }));
     resolveNow(g, now);
     st.recoveryTurns += g.lastReport!.recovery.length;
-    {
-      const startBoard: BoardState = { layout, territories: before, turn: g.turn };
-      for (const b of g.lastReport!.battles) {
-        if (b.captor !== null && b.defender !== null && b.defender !== b.captor) {
-          if (territoryCount(startBoard, b.defender) > territoryCount(startBoard, b.captor))
-            challenger[b.captor] = true;
-          if (b.fortified || b.garrison >= 4) breakerAlt[b.captor] = true;
-        }
-        if (b.captor === null && b.defender !== null && Math.max(...b.sides.map((x) => x.sent)) >= 3)
-          bigRepels[b.defender]!++;
-      }
-    }
     const ev = g.lastReport!.event ?? "none";
     const ea = (eventAgg[ev] ??= { turns: 0, battles: 0, captures: 0, core: 0, smallHome: 0 });
     ea.turns++;
@@ -291,24 +258,6 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
     st.policyWins[pol[w]!] += 1 / g.winners.length;
   }
   for (const p of pol) st.policySeats[p]++;
-  const pa = (proposedAgg[n] ??= { seats: 0, met: {} });
-  g.missions.forEach((m, seat) => {
-    if (g.departed[seat]) return;
-    const x = m.stats;
-    const met: Record<(typeof PROPOSED)[number], boolean> = {
-      "Pathfinder 7": x.conquered >= 7,
-      "Heartland 10": x.heartland >= 10,
-      Vanguard: x.qualified,
-      "Raider 1": x.captured >= 1,
-      "Bulwark 1": x.repelled >= 1,
-      "Bulwark 1 (3+ sent)": bigRepels[seat]! >= 1,
-      "Diplomat 1": x.jointWins >= 1,
-      "Avenger (A)": x.recaptured >= 1 || challenger[seat]!,
-      "Breaker (A)": x.fortifiedWins >= 1 || breakerAlt[seat]!,
-    };
-    pa.seats++;
-    for (const k of PROPOSED) if (met[k]) pa.met[k] = (pa.met[k] ?? 0) + 1;
-  });
   g.missions.forEach((m, seat) => {
     if (g.departed[seat]) return;
     st.seatsEnded++;
@@ -396,7 +345,7 @@ ${rows.join("\n")}
 
 ## Secret missions (SPEC §11)
 
-Share of seats (still in the match at the end) whose play met each mission's condition by the end of the match, all lengths together. Every seat's progress is tracked for all eight missions, whatever it chose. The requirement is that every mission can be completed at every player count (Diplomat is not dealt in 2-player games, I-08).
+Share of seats (still in the match at the end) whose play met each mission's condition by the end of the match, all lengths together. Every seat's progress is tracked for all eight missions, whatever it chose. The conditions are the approved ones (H-28). The requirement is that every mission can be completed at every player count (Diplomat is not dealt in 2-player games, I-08). Scripted policies trade land far less than people do, so the aggressive and defensive columns are understated: this is not human-game evidence, and mission balance is judged in real playtests (H-28).
 
 | P | Seats | ${MISSION_IDS.map((id) => MISSIONS[id].name).join(" | ")} | Joint Strikes made / captured |
 | --- | --- | ${MISSION_IDS.map(() => "---").join(" | ")} | --- |
@@ -405,19 +354,6 @@ ${COUNTS.map((n) => {
   const cell = (id: MissionId) =>
     n === 2 && id === "diplomat" ? "not dealt" : `${((100 * (a.met[id] ?? 0)) / a.seats).toFixed(0)}%`;
   return `| ${n} | ${a.seats} | ${MISSION_IDS.map(cell).join(" | ")} | ${a.tried} / ${a.won} |`;
-}).join("\n")}
-
-## Proposed mission conditions (OPEN-7, evidence only)
-
-The same matches, counted against the revised conditions in \`docs/MISSION_PROPOSAL.md\`. **Not implemented**: the game still uses the approved missions above. "Avenger (A)": recapture a territory an opponent took from you, or capture a territory from a player who owned more territories than you at the start of that turn. "Breaker (A)": win an attack on a fortified territory, or capture an opponent's territory that held at least 4 troops when the battle began (CORE excluded). "Bulwark 1 (3+ sent)": the exploit-guarded variant, an attack with at least 3 troops sent. Scripted policies trade land far less than people do, so the aggressive rows are understated; this is not human-game evidence.
-
-| P | Seats | ${PROPOSED.join(" | ")} |
-| --- | --- | ${PROPOSED.map(() => "---").join(" | ")} |
-${COUNTS.map((n) => {
-  const a = proposedAgg[n]!;
-  const cell = (k: string) =>
-    n === 2 && k.startsWith("Diplomat") ? "not dealt" : `${((100 * (a.met[k] ?? 0)) / a.seats).toFixed(0)}%`;
-  return `| ${n} | ${a.seats} | ${PROPOSED.map(cell).join(" | ")} |`;
 }).join("\n")}
 
 ## Events (SPEC §12)
