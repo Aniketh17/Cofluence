@@ -188,6 +188,7 @@ Combat is deterministic: there are no dice. Each attacked territory is resolved 
 - The CORE touches only Gates, so an attack must come from a Gate the attacker owns. A source always keeps 1 troop, so the Gate must hold **8** troops to send 7.
 - 8 is also the maximum on any territory, so a lone Gate at full stack wins by exactly 1: **7 vs 6, captured with 1 survivor**.
 - The guardian is never fortified.
+- The CORE opens to attack on turn 5 (H-20); a Gate can be stacked before then.
 - Gates grow only to 3 on their own, so the stack must be built with REINFORCE. That build-up is visible to everyone. Reinforcements arrive before battles, so a Gate at 4 plus a REINFORCE of 4 (the same turn) can then send 7.
 - A player who owns two Gates (one captured) can combine 4 + 3 = 7 from both.
 
@@ -210,6 +211,7 @@ Combat is deterministic: there are no dice. Each attacked territory is resolved 
   - An unbroken chain of their own territories from their Home Base to a Gate. This can be their own Gate or one they captured.
 - **Assault:**
   - Only a qualified player may attack the CORE, and only from a Gate they own.
+  - **The CORE cannot be attacked before turn 5 (H-20).** Before then players may expand, reinforce, stack their Gates and prepare. The earliest possible capture is therefore turn 5, and the earliest possible CORE victory is turn 8 (Hold 1, 2, 3 at the ends of turns 6, 7, 8).
   - The guardian has 6 troops and resets to 6 at the end of every turn while the CORE is unheld (§7.1).
 - **Hold:**
   - At the end of each turn after the capture, Hold goes up by 1 if the holder:
@@ -218,6 +220,7 @@ Combat is deterministic: there are no dice. Each attacked territory is resolved 
     - still has a Home Base → Gate → CORE chain.
   - If any condition fails, Hold resets to 0. The holder keeps the CORE if they still own it.
   - **Hold 3/3 wins immediately.**
+  - No event pauses, freezes or changes the Hold counter (H-21).
   - The CORE grows up to 3 and can be reinforced and fortified.
 - **Interruption:**
   - Qualified rivals can storm the CORE across their own bridges.
@@ -243,12 +246,14 @@ Combat is deterministic: there are no dice. Each attacked territory is resolved 
 - **Limits:**
   - At most one accepted Joint Strike and one Truce per player per turn.
   - A PACT never adds orders and never moves troops by itself.
+- IMPL (I-25, I-27): proposals and accepted Joint Strikes are private to the two players until the reveal; an accepted Truce is public and covers the turn it is accepted and the next; the proposer must be able to attack the Joint Strike target.
 
 ## 11. Secret missions — LOCKED baseline
 
 - Before the match, each player is dealt 2 missions from different categories and chooses 1, privately.
 - The chosen mission can be reopened at any time during play.
 - It stays hidden from opponents until the results screen.
+- IMPL (I-23, I-24, I-26): the choice is made during turn 1 (whoever has not chosen keeps the first card); a rival's mission Influence is hidden until the results; how each mission is counted is listed in I-26.
 - **Reward** (once, at the end of the turn it is completed): **+3 Influence and +3 troops on the player's Home Base**. IMPL: capped at the 8-troop maximum, and any excess is lost.
 
 | Mission    | Category   | Completed when                                                          |
@@ -269,7 +274,7 @@ Phase 5 simulation must show that every mission can be completed at every player
 - One public event per turn from turn 2, shown at the start of planning.
 - **No event repeats within a match.** The deck is dealt at match start without replacement.
 - Core Tremor never appears before turn 5.
-- The pool must hold at least 19 events (a 20-turn match uses 19). The 8 below are approved; 11 more are proposed in `DECISIONS.md` and await approval. Reshuffling is not allowed.
+- The pool must hold at least 19 events (a 20-turn match uses 19). The 8 below are approved; 11 more are proposed in `docs/EVENT_POOL.md` and await approval (OPEN-5). No event may pause or change the CORE Hold counter (H-21), and CORE effects cannot matter before turn 5 (H-20). Reshuffling is not allowed.
 
 | Event             | Effect this turn                                                                             |
 | ----------------- | -------------------------------------------------------------------------------------------- |

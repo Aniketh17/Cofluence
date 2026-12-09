@@ -4,11 +4,17 @@
  * Privacy rule: a player's orders are placed only in that player's own view (`me.orders`).
  * Other players see only whether a rival has locked. Orders become public only through the
  * turn report, after the turn has been resolved.
+ *
+ * Also private: a player's secret mission (revealed on the results screen, with its Influence),
+ * and PACT proposals and accepted Joint Strikes (only the two players involved see them; the
+ * outcome is public at the reveal). Truces and Betrayal markers are public.
  */
 import type { ColorId, EmblemId, MatchConfig } from "../domain/constants.ts";
 import type { CoreState, EndReason, GamePhase } from "../domain/conquest/game.ts";
 import type { OrderSlots } from "../domain/conquest/orders.ts";
-import type { TurnReport } from "../domain/conquest/resolve.ts";
+import type { JointStrike, TurnReport } from "../domain/conquest/resolve.ts";
+import type { MissionId } from "../domain/conquest/missions.ts";
+import type { PactProposal, PactReport, Truce } from "../domain/conquest/pacts.ts";
 import type { Territory } from "../domain/conquest/targets.ts";
 
 export type PlayerId = string;
@@ -39,8 +45,27 @@ export interface SeatView {
   /** CORE excluded; 0 once departed (the abandoned Home Base counts for nothing). */
   territories: number;
   troops: number;
-  /** SPEC §14 Influence so far. */
+  /** SPEC §14 Influence so far. Another player's secret mission term is left out until the results (I-24). */
   influence: number;
+  /** Public Betrayal marker: shown for 3 turns after breaking a Truce. */
+  traitor: boolean;
+}
+
+/** The viewer's own secret mission. */
+export interface MyMission {
+  offered: MissionId[];
+  chosen: MissionId | null;
+  /** Progress toward the chosen (or each offered) mission, capped at its target. */
+  progress: Record<string, number>;
+  completedTurn: number | null;
+}
+
+/** The viewer's own PACT business this turn. */
+export interface MyPacts {
+  /** Proposals the viewer sent or received that are still open. */
+  proposals: PactProposal[];
+  /** The viewer's accepted Joint Strike this turn, if any. */
+  joint: JointStrike | null;
 }
 
 export interface MatchView {
@@ -60,8 +85,20 @@ export interface MatchView {
   core: CoreState;
   /** Set during the resolution that decided the match ("core" or "forfeit"); the match ends after it. */
   pendingEnd: EndReason | null;
+  /** Public: Truces in force this turn. */
+  truces: Truce[];
+  /** Public PACT news from the last resolved turn: Joint Strike outcomes and betrayals. */
+  lastPacts: PactReport | null;
   /** Only the viewer's own private data. */
-  me: { seat: number; orders: OrderSlots; locked: boolean } | null;
+  me: {
+    seat: number;
+    orders: OrderSlots;
+    locked: boolean;
+    mission: MyMission;
+    /** True when the viewer's mission was completed in the last resolved turn. */
+    missionJustDone: boolean;
+    pacts: MyPacts;
+  } | null;
 }
 
 export interface StandingView {
@@ -74,6 +111,12 @@ export interface StandingView {
   troops: number;
   holdsCore: boolean;
   influence: number;
+  /** Influence terms, revealed with the results. */
+  missionInfluence: number;
+  pactInfluence: number;
+  /** The secret mission, revealed on the results screen. */
+  mission: MissionId | null;
+  missionDone: boolean;
   departed: boolean;
   winner: boolean;
   rank: number;

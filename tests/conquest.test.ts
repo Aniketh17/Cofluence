@@ -23,6 +23,7 @@ import {
   RESOLUTION_MS,
 } from "../src/domain/conquest/game.ts";
 import {
+  CORE_OPENS_TURN,
   CORE_QUALIFY_TERRITORIES,
   MAX_TROOPS,
   validTargets,
@@ -41,7 +42,8 @@ function blank(n: number): Board {
   const territories: Territory[] = layout.tiles.map(() => ({ owner: null, troops: 0 }));
   territories[layout.coreId] = { owner: null, troops: 6 };
   layout.homes.forEach((h, s) => (territories[h] = { owner: s, troops: 4 }));
-  return { layout, territories };
+  // Unit boards plan on the first turn the CORE is open; the turn limit has its own tests.
+  return { layout, territories, turn: CORE_OPENS_TURN };
 }
 
 const put = (b: Board, id: number, owner: number | null, troops: number) =>
@@ -691,7 +693,7 @@ describe("properties (random play on every board)", () => {
                   r1.territories,
                 );
               }
-              b = { layout: b.layout, territories: r1.territories };
+              b = { layout: b.layout, territories: r1.territories, turn: b.turn };
               invariants(b, active);
             }
           },

@@ -13,7 +13,14 @@
  * attack in the same turn (SPEC §7.1), but can never be passed on by another REINFORCE, so troops
  * can't be chained further than one 3-step move per turn.
  */
-import { MAX_TROOPS, qualification, validTargets, type BoardState } from "./targets.ts";
+import {
+  CORE_OPENS_TURN,
+  MAX_TROOPS,
+  coreOpen,
+  qualification,
+  validTargets,
+  type BoardState,
+} from "./targets.ts";
 
 export const ORDER_SLOTS = 3;
 
@@ -66,6 +73,7 @@ export function checkSingle(board: BoardState, seat: number, order: Order): stri
       if (tile.kind === "home") return "Home Bases can never be attacked.";
       if (order.to === layout.coreId) {
         if (owner === seat) return "You already hold the CORE.";
+        if (!coreOpen(board)) return `The CORE can't be attacked before turn ${CORE_OPENS_TURN}.`;
         if (!qualification(board, seat).qualified)
           return "You must qualify first: 9 territories and an unbroken route from your Home Base to a Gate.";
         return null;

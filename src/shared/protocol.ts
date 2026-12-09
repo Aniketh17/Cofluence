@@ -13,6 +13,7 @@ import {
   type MatchConfig,
 } from "../domain/constants.ts";
 import { ORDER_SLOTS, parseOrder, type Order } from "../domain/conquest/orders.ts";
+import type { PactKind } from "../domain/conquest/pacts.ts";
 import type { MatchResults, PlayerId, RoomView } from "./view.ts";
 
 /** v2: hex conquest. A v1 (nine-node) client is refused rather than misunderstood. */
@@ -28,6 +29,12 @@ export type ClientCommand =
   /** Place, replace or clear (order: null) one of the player's three order slots. */
   | { t: "order"; slot: number; order: Order | null }
   | { t: "lock"; locked: boolean }
+  /** Choose one of the two dealt missions (0 or 1). */
+  | { t: "mission"; pick: number }
+  /** Propose a PACT to the player in seat `to`. A Joint Strike names its target. */
+  | { t: "pact"; kind: PactKind; to: number; target: number | null }
+  | { t: "pactAnswer"; id: number; accept: boolean }
+  | { t: "pactWithdraw"; id: number }
   | { t: "rematch"; yes: boolean }
   | { t: "leave" };
 
@@ -42,6 +49,8 @@ export type ServerMessage =
 
 const isStr = (x: unknown, max = 200): x is string => typeof x === "string" && x.length <= max;
 const isBool = (x: unknown): x is boolean => typeof x === "boolean";
+const isSmallInt = (x: unknown, max = 1000): x is number =>
+  Number.isInteger(x) && (x as number) >= 0 && (x as number) <= max;
 const isId = (x: unknown): x is string => isStr(x, 64) && /^[A-Za-z0-9_-]+$/.test(x as string);
 
 export function cleanName(raw: unknown): string | null {
@@ -108,6 +117,22 @@ export function parseClientMessage(raw: unknown): ClientEnvelope | null {
     }
     case "lock":
       return isBool(o.locked) ? { ...env, t: "lock", locked: o.locked } : null;
+    case "mission":
+      return o.pick === 0 || o.pick === 1 ? { ...env, t: "mission", pick: o.pick } : null;
+    case "pact": {
+      const kind = o.kind === "joint" || o.kind === "truce" ? o.kind : null;
+      const target =
+        o.target === null || o.target === undefined ? null : isSmallInt(o.target) ? o.target : -1;
+      return kind && isSmallInt(o.to) && target !== -1
+        ? { ...env, t: "pact", kind, to: o.to, target: kind === "joint" ? target : null }
+        : null;
+    }
+    case "pactAnswer":
+      return isSmallInt(o.id, 1e9) && isBool(o.accept)
+        ? { ...env, t: "pactAnswer", id: o.id, accept: o.accept }
+        : null;
+    case "pactWithdraw":
+      return isSmallInt(o.id, 1e9) ? { ...env, t: "pactWithdraw", id: o.id } : null;
     case "rematch":
       return isBool(o.yes) ? { ...env, t: "rematch", yes: o.yes } : null;
     case "leave":

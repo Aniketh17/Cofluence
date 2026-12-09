@@ -14,12 +14,16 @@ import {
 } from "../domain/constants.ts";
 import {
   advance,
+  answerPact,
+  chooseMission,
   createGame,
   depart,
   maybeResolveEarly,
+  proposePact,
   setLocked,
   setOrder,
   standings,
+  withdrawPact,
   type GameState,
   type Result,
 } from "../domain/conquest/game.ts";
@@ -32,6 +36,8 @@ import {
   type ServerMessage,
 } from "../shared/protocol.ts";
 import type { MatchResults, MatchView, PlayerId, RoomView } from "../shared/view.ts";
+import { missionProgress } from "../domain/conquest/missions.ts";
+import { markedTraitors, truceInForce } from "../domain/conquest/pacts.ts";
 
 /** A running match: the pure game state plus which player sits in which seat. */
 interface RoomMatch {
@@ -55,7 +61,7 @@ interface Member {
 }
 
 interface RoomState {
-  v: 3;
+  v: 4;
   code: string;
   createdAt: number;
   lastActivity: number;
@@ -114,7 +120,7 @@ export class RoomObject extends DurableObject<Env> {
     const row = this.ctx.storage.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = 'room'").toArray()[0];
     const parsed = row ? (JSON.parse(row.v) as RoomState) : null;
     // A room stored by the old nine-node build can't be resumed by this one.
-    this.state = parsed && parsed.v === 3 ? parsed : null;
+    this.state = parsed && parsed.v === 4 ? parsed : null;
   }
   private save() {
     if (!this.state) return;
@@ -130,7 +136,7 @@ export class RoomObject extends DurableObject<Env> {
     if (this.state) return false;
     const now = Date.now();
     this.state = {
-      v: 3,
+      v: 4,
       code,
       createdAt: now,
       lastActivity: now,
@@ -360,6 +366,36 @@ export class RoomObject extends DurableObject<Env> {
             : { ok: false, error: "No match." };
         break;
       }
+      case "mission": {
+        const seat = this.seatOf(pid);
+        r =
+          s.match && seat >= 0
+            ? chooseMission(s.match.game, seat, msg.pick)
+            : { ok: false, error: "No match." };
+        break;
+      }
+      case "pact": {
+        const seat = this.seatOf(pid);
+        r =
+          s.match && seat >= 0
+            ? proposePact(s.match.game, seat, msg.kind, msg.to, msg.target)
+            : { ok: false, error: "No match." };
+        break;
+      }
+      case "pactAnswer": {
+        const seat = this.seatOf(pid);
+        r =
+          s.match && seat >= 0
+            ? answerPact(s.match.game, seat, msg.id, msg.accept)
+            : { ok: false, error: "No match." };
+        break;
+      }
+      case "pactWithdraw": {
+        const seat = this.seatOf(pid);
+        r =
+          s.match && seat >= 0 ? withdrawPact(s.match.game, seat, msg.id) : { ok: false, error: "No match." };
+        break;
+      }
       case "quick": {
         const last = this.quickAt.get(pid) ?? 0;
         if (now - last < 1500) return;
@@ -403,7 +439,9 @@ export class RoomObject extends DurableObject<Env> {
       [seatIds[i], seatIds[j]] = [seatIds[j]!, seatIds[i]!];
     }
     s.match = {
-      game: createGame(live.length, MATCH_CONFIGS[s.config].turns, now, s.timeScale),
+      game: createGame(live.length, MATCH_CONFIGS[s.config].turns, now, s.timeScale, () => {
+        return crypto.getRandomValues(new Uint32Array(1))[0]! / 4294967296;
+      }),
       seatIds,
     };
     s.stage = "match";
@@ -650,6 +688,8 @@ export class RoomObject extends DurableObject<Env> {
     const g = m.game;
     const rows = standings(g);
     const mySeat = m.seatIds.indexOf(pid);
+    const traitors = markedTraitors(g.pacts, g.turn);
+    const mine = mySeat >= 0 ? g.missions[mySeat]! : null;
     return {
       players: g.players,
       turn: g.turn,
@@ -672,15 +712,37 @@ export class RoomObject extends DurableObject<Env> {
           graceUntil: connected.has(id) ? null : mem.graceUntil,
           territories: rows[seat]!.territories,
           troops: rows[seat]!.troops,
-          influence: rows[seat]!.influence,
+          // A rival's secret mission term stays hidden until the results (I-24).
+          influence: rows[seat]!.influence - (seat === mySeat ? 0 : rows[seat]!.missionInfluence),
+          traitor: traitors.includes(seat),
         };
       }),
       lastReport: g.lastReport,
       lastBoard: g.lastBoard,
       core: g.core,
       pendingEnd: g.pendingEnd,
-      // PRIVATE: only the viewer's own orders, never anyone else's.
-      me: mySeat >= 0 ? { seat: mySeat, orders: g.orders[mySeat]!, locked: g.locked[mySeat]! } : null,
+      truces: g.pacts.truces.filter((t) => truceInForce(g.pacts, t.a, t.b, g.turn) === t),
+      lastPacts: g.lastPacts,
+      // PRIVATE: only the viewer's own orders, mission and PACT business, never anyone else's.
+      me:
+        mySeat >= 0 && mine
+          ? {
+              seat: mySeat,
+              orders: g.orders[mySeat]!,
+              locked: g.locked[mySeat]!,
+              mission: {
+                offered: mine.offered,
+                chosen: mine.chosen,
+                completedTurn: mine.completedTurn,
+                progress: Object.fromEntries(mine.offered.map((id) => [id, missionProgress(id, mine.stats)])),
+              },
+              missionJustDone: g.lastMissionDone.includes(mySeat),
+              pacts: {
+                proposals: g.pacts.proposals.filter((x) => x.from === mySeat || x.to === mySeat),
+                joint: g.pacts.joint.find((j) => j.proposer === mySeat || j.partner === mySeat) ?? null,
+              },
+            }
+          : null,
     };
   }
 
@@ -696,7 +758,16 @@ export class RoomObject extends DurableObject<Env> {
       core: g.core,
       standings: standings(g).map((r) => {
         const mem = s.members.find((x) => x.id === m.seatIds[r.seat])!;
-        return { ...r, id: mem.id, name: mem.name, color: mem.color, emblem: mem.emblem };
+        const mission = g.missions[r.seat]!;
+        return {
+          ...r,
+          id: mem.id,
+          name: mem.name,
+          color: mem.color,
+          emblem: mem.emblem,
+          mission: mission.chosen,
+          missionDone: mission.completedTurn !== null,
+        };
       }),
     };
   }

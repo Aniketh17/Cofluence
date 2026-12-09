@@ -8,6 +8,7 @@ import { COLORS, type ColorId, type EmblemId } from "../../domain/constants.ts";
 import { MAX_PLAYERS, MIN_PLAYERS } from "../../domain/hex/layout.ts";
 import { measure } from "../../domain/hex/fairness.ts";
 import {
+  CORE_OPENS_TURN,
   MAX_TROOPS,
   available,
   qualification,
@@ -73,7 +74,8 @@ export function BoardLab() {
   const effectiveScenario: ScenarioId = scenarioId === "siege" && players < 3 ? "midgame" : scenarioId;
   const scenario = useMemo(() => buildScenario(players, effectiveScenario), [players, effectiveScenario]);
   const state: BoardState = useMemo(
-    () => ({ layout: scenario.layout, territories: scenario.territories }),
+    // The lab shows mid-game scenarios, so it plans as if on the first turn the CORE is open.
+    () => ({ layout: scenario.layout, territories: scenario.territories, turn: CORE_OPENS_TURN }),
     [scenario],
   );
   const seat = Math.min(you, players - 1);

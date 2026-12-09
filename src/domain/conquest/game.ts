@@ -8,12 +8,36 @@
  *
  * The CORE campaign (SPEC §9) runs at the end of every resolution: Hold 3/3 wins. A match also
  * ends when only one active player remains (forfeit, H-13) or at the turn limit (Influence, §14).
- * PACTs, missions and events (Phase 5) plug into this flow later.
+ * Secret missions (§11) and PACTs (§10) settle after the CORE check, in the SPEC §8 order.
+ * Events wait for the owner's approval of the pool (OPEN-5) and are not part of this flow yet.
  */
 import { getLayout, type BoardLayout } from "../hex/layout.ts";
 import { checkOrders, emptySlots, ORDER_SLOTS, type Order, type OrderSlots } from "./orders.ts";
 import { CORE_GUARDIAN, resolveTurn, type JointStrike, type TurnReport } from "./resolve.ts";
 import { connectedGates, territoryCount, type BoardState, type Territory } from "./targets.ts";
+import {
+  dealMissions,
+  missionComplete,
+  newMissionState,
+  recordTurn,
+  MISSION_INFLUENCE,
+  MISSION_TROOPS,
+  type MissionState,
+} from "./missions.ts";
+import {
+  dropSeat,
+  newPactState,
+  pactInfluence,
+  propose,
+  respond,
+  settleTurn,
+  withdraw,
+  type PactContext,
+  type PactKind,
+  type PactReport,
+  type PactState,
+} from "./pacts.ts";
+import { MAX_TROOPS } from "./targets.ts";
 
 export const CORE_HOLD_TO_WIN = 3;
 export const CORE_INFLUENCE = 5;
@@ -54,14 +78,43 @@ export interface GameState {
   endReason: EndReason | null;
   /** Seats that won: the CORE holder, the last active player, or everyone sharing first place. */
   winners: number[];
+  /** Secret missions per seat (private until the results). */
+  missions: MissionState[];
+  pacts: PactState;
+  /** Public PACT news from the most recently resolved turn. */
+  lastPacts: PactReport | null;
+  /** Seats that completed their mission in the most recently resolved turn (each sees only their own). */
+  lastMissionDone: number[];
 }
 
 export type Result = { ok: true } | { ok: false; error: string };
 
 export const layoutOf = (g: GameState): BoardLayout => getLayout(g.players);
-export const boardOf = (g: GameState): BoardState => ({ layout: layoutOf(g), territories: g.territories });
+export const boardOf = (g: GameState): BoardState => ({
+  layout: layoutOf(g),
+  territories: g.territories,
+  turn: g.turn,
+});
 
-export function createGame(players: number, totalTurns: number, now: number, timeScale = 1): GameState {
+/** Small deterministic generator, so a game created without a random source is reproducible. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** `rand` deals the secret missions; the server passes a real random source. */
+export function createGame(
+  players: number,
+  totalTurns: number,
+  now: number,
+  timeScale = 1,
+  rand: () => number = seeded(now),
+): GameState {
   const layout = getLayout(players);
   const territories: Territory[] = layout.tiles.map(() => ({ owner: null, troops: 0 }));
   territories[layout.coreId] = { owner: null, troops: CORE_GUARDIAN };
@@ -84,6 +137,10 @@ export function createGame(players: number, totalTurns: number, now: number, tim
     pendingEnd: null,
     endReason: null,
     winners: [],
+    missions: dealMissions(players, rand).map((offered) => newMissionState(offered)),
+    pacts: newPactState(players),
+    lastPacts: null,
+    lastMissionDone: [],
   };
 }
 
@@ -107,6 +164,57 @@ export function setOrder(g: GameState, seat: number, slot: number, order: Order 
   if (!check.ok) return { ok: false, error: check.reason };
   g.orders[seat] = next;
   return { ok: true };
+}
+
+/**
+ * A player picks one of their two dealt missions. The choice is private and final. It is open from
+ * the start of the match; anyone who hasn't chosen when turn 1 resolves keeps the first (I-23).
+ */
+export function chooseMission(g: GameState, seat: number, index: number): Result {
+  if (g.phase === "ended" || !Number.isInteger(seat) || seat < 0 || seat >= g.players || g.departed[seat])
+    return { ok: false, error: "You are not playing in this match." };
+  const m = g.missions[seat]!;
+  if (m.chosen !== null) return { ok: false, error: "Your mission is already chosen." };
+  const id = m.offered[index];
+  if (index !== 0 && index !== 1) return { ok: false, error: "Choose one of your two missions." };
+  if (!id) return { ok: false, error: "Choose one of your two missions." };
+  m.chosen = id;
+  return { ok: true };
+}
+
+const pactCtx = (g: GameState): PactContext => ({
+  board: boardOf(g),
+  turn: g.turn,
+  players: g.players,
+  active: g.departed.map((d) => !d),
+});
+const toResult = (err: string | null): Result => (err ? { ok: false, error: err } : { ok: true });
+
+/** Propose a Joint Strike (with a target) or a Truce to another player, during planning. */
+export function proposePact(
+  g: GameState,
+  seat: number,
+  kind: PactKind,
+  to: number,
+  target: number | null,
+): Result {
+  const can = canPlan(g, seat);
+  if (!can.ok) return can;
+  return toResult(propose(g.pacts, pactCtx(g), seat, kind, to, target));
+}
+
+/** Accept or decline a proposal addressed to this player, during planning. */
+export function answerPact(g: GameState, seat: number, id: number, accept: boolean): Result {
+  const can = canPlan(g, seat);
+  if (!can.ok) return can;
+  return toResult(respond(g.pacts, pactCtx(g), seat, id, accept));
+}
+
+/** Withdraw an unanswered proposal. */
+export function withdrawPact(g: GameState, seat: number, id: number): Result {
+  const can = canPlan(g, seat);
+  if (!can.ok) return can;
+  return toResult(withdraw(g.pacts, seat, id));
 }
 
 export function setLocked(g: GameState, seat: number, locked: boolean): Result {
@@ -136,19 +244,34 @@ export function maybeResolveEarly(
 export function resolveNow(g: GameState, now: number, jointStrikes?: JointStrike[]): void {
   if (g.phase !== "planning") return;
   const board = boardOf(g);
+  const active = g.departed.map((d) => !d);
   const result = resolveTurn({
     board,
     orders: g.orders,
-    active: g.departed.map((d) => !d),
-    jointStrikes,
+    active,
+    jointStrikes: jointStrikes ?? g.pacts.joint,
   });
   g.lastBoard = g.territories.map((t) => ({ ...t }));
   g.territories = result.territories;
   g.lastReport = result.report;
   g.orders = Array.from({ length: g.players }, emptySlots);
   g.locked = g.locked.map(() => false);
+  // §8 step 7: the CORE.
   updateCore(g);
   if (g.core.hold >= CORE_HOLD_TO_WIN) g.pendingEnd = "core";
+  // §8 step 8: missions. Anyone who has not chosen by the end of turn 1 keeps the first (I-23).
+  for (const m of g.missions) if (m.chosen === null && m.offered[0]) m.chosen = m.offered[0];
+  recordTurn(g.missions, result.report, g.lastBoard, boardOf(g), active);
+  g.lastMissionDone = [];
+  g.missions.forEach((m, seat) => {
+    if (!active[seat] || !m.chosen || m.completedTurn !== null || !missionComplete(m.chosen, m.stats)) return;
+    m.completedTurn = g.turn;
+    const home = g.territories[layoutOf(g).homes[seat]!]!;
+    home.troops = Math.min(MAX_TROOPS, home.troops + MISSION_TROOPS);
+    g.lastMissionDone.push(seat);
+  });
+  // §8 step 9: PACT outcomes and timers.
+  g.lastPacts = settleTurn(g.pacts, result.report.battles, g.turn);
   g.phase = "resolution";
   g.phaseStartedAt = now;
   g.phaseEndsAt = now + Math.round(RESOLUTION_MS * g.timeScale);
@@ -225,6 +348,7 @@ export function depart(g: GameState, seat: number, now: number): void {
       id === layout.coreId ? { owner: null, troops: CORE_GUARDIAN } : { owner: null, troops: 0 };
   });
   if (g.core.holder === seat) g.core = { holder: null, hold: 0 };
+  dropSeat(g.pacts, seat, g.turn);
   if (g.pendingEnd === "core" && g.core.hold < CORE_HOLD_TO_WIN) g.pendingEnd = null;
   const active = g.departed.filter((d) => !d).length;
   if (active === 1) end(g, now, "forfeit");
@@ -237,8 +361,12 @@ export interface Standing {
   territories: number;
   troops: number;
   holdsCore: boolean;
-  /** SPEC §14: +1 per territory, +5 for the CORE (mission and PACT terms arrive in Phase 5). */
+  /** SPEC §14: +1 per territory, +5 for the CORE, +3 for the mission, +2 per Joint Strike partner win, −2 per betrayal. */
   influence: number;
+  /** The mission term alone (secret until the results, I-24). */
+  missionInfluence: number;
+  /** The PACT terms alone (public). */
+  pactInfluence: number;
   departed: boolean;
   winner: boolean;
   rank: number;
@@ -267,11 +395,16 @@ export function standings(g: GameState): Standing[] {
     g.endReason === "core" || g.endReason === "forfeit" ? new Set(g.winners) : new Set<number>();
   const rows: Standing[] = [...Array(g.players).keys()].map((seat) => {
     const t = seatTotals(g, seat);
+    const departed = g.departed[seat]!;
+    const missionInf = !departed && g.missions[seat]?.completedTurn != null ? MISSION_INFLUENCE : 0;
+    const pactInf = departed ? 0 : pactInfluence(g.pacts, seat);
     return {
       seat,
       ...t,
-      influence: t.territories + (t.holdsCore ? CORE_INFLUENCE : 0),
-      departed: g.departed[seat]!,
+      influence: t.territories + (t.holdsCore ? CORE_INFLUENCE : 0) + missionInf + pactInf,
+      missionInfluence: missionInf,
+      pactInfluence: pactInf,
+      departed,
       winner: false,
       rank: 0,
     };

@@ -2,7 +2,9 @@
  * TEST-ONLY balance evidence (DECISIONS I-22). Not part of the app: nothing under src/ imports it,
  * it is never bundled, and no player ever plays against it. It drives the real engine
  * (src/domain/conquest/game.ts) with simple scripted order policies and reports what happens:
- * how matches end, when the CORE is won, seat fairness, recovery, and whether anyone gets stuck.
+ * how matches end, when the CORE is won, seat fairness, recovery, whether anyone gets stuck, and
+ * whether every secret mission can be completed at every player count (SPEC §11). Seats also make
+ * scripted Joint Strikes, so the PACT mission (Diplomat) can be measured.
  *
  *   npm run simulate            → writes docs/SIMULATION_REPORT.md
  *   npm run simulate -- 50      → 50 matches per player count and length (default 120)
@@ -13,8 +15,11 @@ import { writeFileSync } from "node:fs";
 import { getLayout, type BoardLayout } from "../src/domain/hex/layout.ts";
 import { walkDistances } from "../src/domain/hex/fairness.ts";
 import { checkOrders, maxCount, type Order, type OrderSlots } from "../src/domain/conquest/orders.ts";
+import { MISSION_IDS, MISSIONS, missionComplete, type MissionId } from "../src/domain/conquest/missions.ts";
 import {
+  answerPact,
   createGame,
+  proposePact,
   resolveNow,
   advance,
   setOrder,
@@ -122,6 +127,58 @@ interface Stats {
   dippedThenRecovered: number;
   dipped: number;
   maxSmallGrowth: number;
+  /** Seats (active at the end) whose statistics satisfied each mission by the end of the match. */
+  missionMet: Record<string, number>;
+  seatsEnded: number;
+  jointTried: number;
+  jointWon: number;
+}
+
+/**
+ * Scripted Joint Strike (test-only): a raider or campaigner that borders a third player's territory
+ * which another player also borders proposes it; the partner accepts; both attack it in slot 1.
+ */
+function scriptJoint(g: GameState, layout: BoardLayout, pol: Policy[], rnd: () => number, st: Stats) {
+  const n = g.players;
+  if (n < 3) return new Map<number, Order>();
+  const forced = new Map<number, Order>();
+  const board: BoardState = { layout, territories: g.territories, turn: g.turn };
+  const strongest = (seat: number, target: number) => {
+    let best: { from: number; max: number } | null = null;
+    for (const from of layout.adjacency[target]!) {
+      if (g.territories[from]!.owner !== seat) continue;
+      const max = maxCount(board, seat, [null, null, null], 0, {
+        kind: "attack",
+        from,
+        to: target,
+        count: 1,
+      });
+      if (max >= 2 && (!best || max > best.max)) best = { from, max };
+    }
+    return best;
+  };
+  for (let s = 0; s < n; s++) {
+    if (forced.has(s) || (pol[s] !== "raider" && pol[s] !== "campaigner") || rnd() < 0.5) continue;
+    for (const target of validTargets(board, s, "attack")) {
+      const owner = g.territories[target]!.owner;
+      if (owner === null || target === layout.coreId) continue;
+      const mine = strongest(s, target);
+      if (!mine) continue;
+      const partner = [...Array(n).keys()].find(
+        (p) => p !== s && p !== owner && !forced.has(p) && strongest(p, target) !== null,
+      );
+      if (partner === undefined) continue;
+      if (!proposePact(g, s, "joint", partner, target).ok) continue;
+      const id = g.pacts.proposals.find((x) => x.from === s && x.to === partner)!.id;
+      if (!answerPact(g, partner, id, true).ok) continue;
+      const theirs = strongest(partner, target)!;
+      forced.set(s, { kind: "attack", from: mine.from, to: target, count: mine.max });
+      forced.set(partner, { kind: "attack", from: theirs.from, to: target, count: theirs.max });
+      st.jointTried++;
+      break;
+    }
+  }
+  return forced;
 }
 
 function playMatch(n: number, turns: number, seed: number, st: Stats) {
@@ -133,12 +190,19 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
   const back = new Array<boolean>(n).fill(false);
   let now = 0;
   while (g.phase !== "ended") {
-    const board: BoardState = { layout, territories: g.territories };
+    const board: BoardState = { layout, territories: g.territories, turn: g.turn };
+    const forced = scriptJoint(g, layout, pol, rnd, st);
     for (let s = 0; s < n; s++) {
       const chosen: OrderSlots = [null, null, null];
-      for (let slot = 0; slot < 3; slot++) {
+      const strike = forced.get(s);
+      if (strike) {
+        const r = setOrder(g, s, 0, strike);
+        if (!r.ok) throw new Error(`engine refused a Joint Strike attack: ${r.error}`);
+        chosen[0] = strike;
+      }
+      for (let slot = strike ? 1 : 0; slot < 3; slot++) {
         const c = candidates(board, s, chosen, slot);
-        if (slot === 0 && c.length === 0) st.stuck++;
+        if (slot === (strike ? 1 : 0) && c.length === 0 && !strike) st.stuck++;
         if (!c.length) break;
         const best = c
           .map((o) => [score(board, s, o, pol[s]!, rnd), o] as const)
@@ -152,13 +216,19 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
     const before = g.territories.map((t) => ({ ...t }));
     resolveNow(g, now);
     st.recoveryTurns += g.lastReport!.recovery.length;
+    st.jointWon += g.lastPacts!.joint.filter((j) => j.outcome === "captured").length;
     for (let s = 0; s < n; s++) {
-      const cnt = territoryCount({ layout, territories: g.territories }, s);
+      const cnt = territoryCount({ layout, territories: g.territories, turn: g.turn }, s);
       if (g.turn >= 4 && cnt <= 3 && !dip[s]) dip[s] = true;
       if (dip[s] && cnt >= 4) back[s] = true;
       if (cnt <= 3) {
         const h = layout.homes[s]!;
-        st.maxSmallGrowth = Math.max(st.maxSmallGrowth, g.territories[h]!.troops - before[h]!.troops);
+        // the one-off +3 mission reward is not growth
+        const reward = g.lastMissionDone.includes(s) ? 3 : 0;
+        st.maxSmallGrowth = Math.max(
+          st.maxSmallGrowth,
+          g.territories[h]!.troops - before[h]!.troops - reward,
+        );
       }
     }
     now += 1;
@@ -173,11 +243,19 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
     st.policyWins[pol[w]!] += 1 / g.winners.length;
   }
   for (const p of pol) st.policySeats[p]++;
+  g.missions.forEach((m, seat) => {
+    if (g.departed[seat]) return;
+    st.seatsEnded++;
+    for (const id of MISSION_IDS)
+      if (missionComplete(id, m.stats)) st.missionMet[id] = (st.missionMet[id] ?? 0) + 1;
+  });
   st.dipped += dip.filter(Boolean).length;
   st.dippedThenRecovered += back.filter(Boolean).length;
 }
 
 const rows: string[] = [];
+const missionAgg: Record<number, { seats: number; met: Record<string, number>; tried: number; won: number }> =
+  {};
 const t0 = Date.now();
 let seed = 1;
 let totalCore = 0;
@@ -198,8 +276,17 @@ for (const n of COUNTS) {
       dippedThenRecovered: 0,
       dipped: 0,
       maxSmallGrowth: 0,
+      missionMet: {},
+      seatsEnded: 0,
+      jointTried: 0,
+      jointWon: 0,
     };
     for (let i = 0; i < PER; i++) playMatch(n, turns, seed++, st);
+    const agg = (missionAgg[n] ??= { seats: 0, met: {}, tried: 0, won: 0 });
+    agg.seats += st.seatsEnded;
+    agg.tried += st.jointTried;
+    agg.won += st.jointWon;
+    for (const [id, v] of Object.entries(st.missionMet)) agg.met[id] = (agg.met[id] ?? 0) + v;
     const cw = st.coreWinTurns;
     totalCore += cw.length;
     totalMatches += st.matches;
@@ -241,10 +328,30 @@ Columns: players, turns, matches, share of matches won at the CORE, earliest and
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 ${rows.join("\n")}
 
+## Secret missions (SPEC §11)
+
+Share of seats (still in the match at the end) whose play met each mission's condition by the end of the match, all lengths together. Every seat's progress is tracked for all eight missions, whatever it chose. The requirement is that every mission can be completed at every player count (Diplomat is not dealt in 2-player games, I-08).
+
+| P | Seats | ${MISSION_IDS.map((id) => MISSIONS[id].name).join(" | ")} | Joint Strikes made / captured |
+| --- | --- | ${MISSION_IDS.map(() => "---").join(" | ")} | --- |
+${COUNTS.map((n) => {
+  const a = missionAgg[n]!;
+  const cell = (id: MissionId) =>
+    n === 2 && id === "diplomat" ? "not dealt" : `${((100 * (a.met[id] ?? 0)) / a.seats).toFixed(0)}%`;
+  return `| ${n} | ${a.seats} | ${MISSION_IDS.map(cell).join(" | ")} | ${a.tried} / ${a.won} |`;
+}).join("\n")}
+
 ## Summary
 
 - CORE victories: ${totalCore} of ${totalMatches} matches (${((100 * totalCore) / totalMatches).toFixed(0)}%). Earliest CORE win: turn ${earliest === Infinity ? "–" : earliest}. CORE wins before turn 8: ${early} (${totalCore ? ((100 * early) / totalCore).toFixed(0) : 0}% of CORE wins). The Phase 4 acceptance criterion is "wins happen, but not before turn 8".
 - Other matches end at the turn limit on Influence.
+- Missions never met by any seat at some player count: ${
+  COUNTS.flatMap((n) =>
+    MISSION_IDS.filter((id) => !(n === 2 && id === "diplomat") && !(missionAgg[n]!.met[id] ?? 0)).map(
+      (id) => `${MISSIONS[id].name} (${n}P)`,
+    ),
+  ).join(", ") || "none"
+}.
 - Seat shares and policy rates are reported as evidence for the owner; scripted policies are far from human play, and the sample per row is small.
 `;
 writeFileSync(new URL("../docs/SIMULATION_REPORT.md", import.meta.url), md);

@@ -9,6 +9,7 @@ import { getLayout, type BoardLayout } from "../src/domain/hex/layout.ts";
 import { walkDistances } from "../src/domain/hex/fairness.ts";
 import {
   checkOrders,
+  checkSingle,
   emptySlots,
   maxCount,
   sourceBudget,
@@ -24,6 +25,7 @@ import {
 } from "../src/domain/conquest/resolve.ts";
 import {
   advance,
+  CORE_HOLD_TO_WIN,
   createGame,
   depart,
   resolveNow,
@@ -33,6 +35,7 @@ import {
   type GameState,
 } from "../src/domain/conquest/game.ts";
 import {
+  CORE_OPENS_TURN,
   MAX_TROOPS,
   connectedGates,
   qualification,
@@ -52,7 +55,8 @@ function blank(n: number): Board {
   const territories: Territory[] = layout.tiles.map(() => ({ owner: null, troops: 0 }));
   territories[layout.coreId] = { owner: null, troops: 6 };
   layout.homes.forEach((h, s) => (territories[h] = { owner: s, troops: 4 }));
-  return { layout, territories };
+  // Unit boards plan on the first turn the CORE is open; the turn limit has its own tests.
+  return { layout, territories, turn: CORE_OPENS_TURN };
 }
 const put = (b: { territories: Territory[] }, id: number, owner: number | null, troops: number) =>
   (b.territories[id] = { owner, troops });
@@ -78,11 +82,17 @@ function route(layout: BoardLayout, seat: number): number[] {
   }
   return path.reverse();
 }
+/** Every seat gets Breaker, which none of these set-ups complete, so the mission term stays 0. */
+const quietMissions = (g: GameState) =>
+  g.missions.forEach((m) => {
+    m.offered = ["breaker", "bulwark"];
+    m.chosen = "breaker";
+  });
 /** A game's board as a mutable BoardState. */
-const gb = (g: GameState) => ({ layout: getLayout(g.players), territories: g.territories });
+const gb = (g: GameState) => ({ layout: getLayout(g.players), territories: g.territories, turn: g.turn });
 
 /** Gives a seat its Home→Gate route plus the nearest free land, up to `total` territories. */
-function qualify(b: { layout: BoardLayout; territories: Territory[] }, seat: number, total = 9, troops = 2) {
+function qualify(b: Board, seat: number, total = 9, troops = 2) {
   const { layout } = b;
   const path = route(layout, seat);
   for (const id of path) if (layout.tiles[id]!.kind !== "home") put(b, id, seat, troops);
@@ -207,7 +217,7 @@ describe("recovery growth (H-17)", () => {
           for (const h of b.layout.homes) b.territories[h]!.troops = 1 + (h % 8);
           const r = run(b, {});
           for (let s = 0; s < n; s++) {
-            const after = territoryCount({ layout: b.layout, territories: r.territories }, s);
+            const after = territoryCount({ layout: b.layout, territories: r.territories, turn: b.turn }, s);
             expect(r.report.recovery.includes(s)).toBe(after <= RECOVERY_THRESHOLD);
             const home = b.layout.homes[s]!;
             const gain = r.territories[home]!.troops - b.territories[home]!.troops;
@@ -280,22 +290,23 @@ function playTurn(g: GameState, bySeat: Record<number, Order[]>, now: number): n
 describe("CORE campaign", () => {
   it("C.7 end to end: capture at Hold 0, repel, Gate taken resets Hold, retaken, then Hold 3/3 wins", () => {
     const g = createGame(3, 20, T0);
+    g.turn = CORE_OPENS_TURN; // the example is set later in the match, when the CORE is open
     const L = getLayout(3);
     const blue = qualify(gb(g), 0, 10);
     qualify(gb(g), 1, 9);
     const gateB = L.gates[0]!;
     const gateC = L.gates[1]!;
-    expect(qualification({ layout: L, territories: g.territories }, 0).qualified).toBe(true);
+    expect(qualification({ layout: L, territories: g.territories, turn: g.turn }, 0).qualified).toBe(true);
     let now = T0;
 
-    // Turn 1 (C.7 turn 10): Blue's Gate at 8 attacks with 7 against the guardian's 6.
+    // First turn played (C.7 turn 10): Blue's Gate at 8 attacks with 7 against the guardian's 6.
     g.territories[gateB]!.troops = 8;
     now = playTurn(g, { 0: [{ kind: "attack", from: gateB, to: L.coreId, count: 7 }] }, now);
     expect(g.territories[L.coreId]!.owner).toBe(0);
     expect(g.lastReport!.battles[0]!.after).toBe(1);
     expect(g.core).toEqual({ holder: 0, hold: 0 });
 
-    // Turn 2 (turn 11): Blue reinforces and fortifies the CORE; Crimson storms with 7 and is repelled.
+    // Next turn (turn 11): Blue reinforces and fortifies the CORE; Crimson storms with 7 and is repelled.
     g.territories[gateB]!.troops = 8;
     g.territories[gateC]!.troops = 8;
     now = playTurn(
@@ -313,25 +324,25 @@ describe("CORE campaign", () => {
     expect(storm).toMatchObject({ defence: 8, captor: null });
     expect(g.core).toEqual({ holder: 0, hold: 1 });
 
-    // Turn 3 (turn 12): Emerald, not qualified, takes Blue's Gate. The chain is cut: Hold back to 0.
+    // Next turn (turn 12): Emerald, not qualified, takes Blue's Gate. The chain is cut: Hold back to 0.
     const nextToGate = L.adjacency[gateB]!.find(
       (x) => x !== L.coreId && g.territories[x]!.owner !== 0 && L.tiles[x]!.kind === "land",
     );
     const em = nextToGate ?? L.adjacency[gateB]!.find((x) => x !== L.coreId && x !== blue[blue.length - 2])!;
     put(g, em, 2, 8);
     g.territories[gateB]!.troops = 2;
-    expect(qualification({ layout: L, territories: g.territories }, 2).qualified).toBe(false);
+    expect(qualification({ layout: L, territories: g.territories, turn: g.turn }, 2).qualified).toBe(false);
     now = playTurn(g, { 2: [{ kind: "attack", from: em, to: gateB, count: 7 }] }, now);
     expect(g.territories[gateB]!.owner).toBe(2);
     expect(g.territories[L.coreId]!.owner).toBe(0);
     expect(g.core).toEqual({ holder: 0, hold: 0 });
 
-    // Turn 4 (turn 13): Blue retakes the Gate from its route; the chain is whole: Hold 1/3.
+    // Next turn (turn 13): Blue retakes the Gate from its route; the chain is whole: Hold 1/3.
     const before = blue[blue.length - 2]!;
     g.territories[before]!.troops = 8;
     now = playTurn(g, { 0: [{ kind: "attack", from: before, to: gateB, count: 7 }] }, now);
     expect(g.territories[gateB]!.owner).toBe(0);
-    expect(connectedGates({ layout: L, territories: g.territories }, 0)).toContain(gateB);
+    expect(connectedGates({ layout: L, territories: g.territories, turn: g.turn }, 0)).toContain(gateB);
     expect(g.core).toEqual({ holder: 0, hold: 1 });
 
     // Two clean turns: Hold 2/3, then 3/3, which decides the match after its report is shown.
@@ -369,12 +380,13 @@ describe("CORE campaign", () => {
     put(g, from, 1, 8);
     g.territories[spare]!.troops = 1;
     playTurn(g, { 1: [{ kind: "attack", from, to: spare, count: 5 }] }, T0);
-    expect(territoryCount({ layout: L, territories: g.territories }, 0)).toBe(8);
+    expect(territoryCount({ layout: L, territories: g.territories, turn: g.turn }, 0)).toBe(8);
     expect(g.core).toEqual({ holder: 0, hold: 0 });
   });
 
   it("a capture by a new holder restarts Hold at 0; a departing holder releases the CORE", () => {
     const g = createGame(3, 20, T0);
+    g.turn = CORE_OPENS_TURN;
     const L = getLayout(3);
     qualify(gb(g), 0, 9);
     qualify(gb(g), 1, 9);
@@ -387,6 +399,58 @@ describe("CORE campaign", () => {
     expect(g.territories[L.coreId]).toEqual({ owner: null, troops: 6 });
     expect(g.core).toEqual({ holder: null, hold: 0 });
     expect(g.phase).not.toBe("ended");
+  });
+
+  it("OPEN-6: a CORE attack before turn 5 is rejected on every board, by highlights and by the server", () => {
+    for (const n of COUNTS) {
+      const g = createGame(n, 20, T0);
+      qualify(gb(g), 0, 9);
+      const gate = connectedGates(gb(g), 0)[0]!;
+      g.territories[gate]!.troops = 8;
+      const L = getLayout(n);
+      const strike: Order = { kind: "attack", from: gate, to: L.coreId, count: 7 };
+      for (let turn = 1; turn < CORE_OPENS_TURN; turn++) {
+        g.turn = turn;
+        expect(validTargets(gb(g), 0, "attack")).not.toContain(L.coreId);
+        expect(checkSingle(gb(g), 0, strike)).toBe("The CORE can't be attacked before turn 5.");
+        const r = setOrder(g, 0, 0, strike);
+        expect(r).toEqual({ ok: false, error: "The CORE can't be attacked before turn 5." });
+        expect(g.orders[0]![0]).toBeNull();
+      }
+      g.turn = CORE_OPENS_TURN;
+      expect(validTargets(gb(g), 0, "attack")).toContain(L.coreId);
+      expect(setOrder(g, 0, 0, strike)).toEqual({ ok: true });
+    }
+  });
+
+  it("OPEN-6: the earliest possible CORE victory is turn 8, on all 5 boards and all 3 match lengths", () => {
+    // Best case for the attacker, stronger than any real opening: qualified with a full Gate from
+    // turn 1, nobody else moving, and the CORE assault attempted every single turn.
+    for (const n of COUNTS)
+      for (const length of [12, 16, 20]) {
+        const g = createGame(n, length, T0);
+        const L = getLayout(n);
+        qualify(gb(g), 0, 12, 3);
+        const gate = connectedGates(gb(g), 0)[0]!;
+        let now = T0;
+        let captured = 0;
+        while (g.phase !== "ended") {
+          g.territories[gate]!.troops = 8;
+          const strike: Order = { kind: "attack", from: gate, to: L.coreId, count: 7 };
+          const turn = g.turn;
+          const placed = g.territories[L.coreId]!.owner === 0 ? { ok: false } : setOrder(g, 0, 0, strike);
+          expect(placed.ok).toBe(turn >= CORE_OPENS_TURN && g.territories[L.coreId]!.owner !== 0);
+          resolveNow(g, now);
+          if (!captured && g.territories[L.coreId]!.owner === 0) captured = turn;
+          advance(g, now + RESOLUTION_MS);
+          now += RESOLUTION_MS + 1;
+          expect(turn).toBeLessThanOrEqual(length);
+        }
+        expect(captured).toBe(CORE_OPENS_TURN);
+        expect(g.endReason).toBe("core");
+        expect(g.turn).toBe(CORE_OPENS_TURN + CORE_HOLD_TO_WIN); // turn 8
+        expect(g.winners).toEqual([0]);
+      }
   });
 
   it("only a qualified player may attack the CORE, and only from a Gate", () => {
@@ -409,6 +473,7 @@ describe("CORE campaign", () => {
 describe("Influence and the end of the match", () => {
   it("at the turn limit the most Influence wins (+1 per territory, +5 for the CORE); ties share", () => {
     const g = createGame(3, 1, T0);
+    quietMissions(g);
     const L = getLayout(3);
     qualify(gb(g), 0, 6);
     qualify(gb(g), 1, 10);
@@ -422,6 +487,7 @@ describe("Influence and the end of the match", () => {
     expect(g.winners).toEqual([0]);
 
     const tie = createGame(2, 1, T0);
+    quietMissions(tie);
     resolveNow(tie, T0);
     advance(tie, T0 + RESOLUTION_MS);
     expect(tie.winners).toEqual([0, 1]);
@@ -454,7 +520,9 @@ describe("Influence and the end of the match", () => {
         resolveNow(g, T0 + 2);
         expect(g.territories[home]!.troops).toBe(troops);
         expect(g.lastReport!.recovery).not.toContain(leaver);
-        expect(validTargets({ layout: L, territories: g.territories }, 0, "attack")).not.toContain(home);
+        expect(
+          validTargets({ layout: L, territories: g.territories, turn: g.turn }, 0, "attack"),
+        ).not.toContain(home);
       }
     });
   }

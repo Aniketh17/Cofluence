@@ -100,6 +100,7 @@ async function post(path: string, body: unknown) {
 const boardOf = (v: RoomView): BoardState => ({
   layout: getLayout(v.match!.players),
   territories: v.match!.territories,
+  turn: v.match!.turn,
 });
 
 /** Up to three random orders that are legal together, chosen with the same rules the server uses. */
@@ -503,6 +504,121 @@ async function forfeitMatch(n: number, mode: "leave" | "timeout") {
   for (const c of clients) if (c.ws.readyState === WebSocket.OPEN) c.ws.close();
 }
 
+/** Secret missions and PACTs over real sockets: privacy, choice, proposals, a Truce, refusals. */
+async function diplomacyMatch(n: number) {
+  console.log(`\n▶ Missions and PACTs with ${n} players`);
+  const host = await post("/api/rooms", { name: "Host", color: colors[0], emblem: EMBLEM_IDS[0] });
+  const seats: Seat[] = [{ name: "Host", code: host.code!, playerId: host.playerId!, token: host.token! }];
+  for (let i = 1; i < n; i++) {
+    const j = await post(`/api/rooms/${host.code}/join`, {
+      name: `P${i}`,
+      color: colors[i],
+      emblem: EMBLEM_IDS[i],
+    });
+    seats.push({ name: `P${i}`, code: host.code!, playerId: j.playerId!, token: j.token! });
+  }
+  const clients = seats.map((x) => new Client(x));
+  for (const c of clients) await c.connect();
+  for (const c of clients) await c.until((v) => v.members.length === n, 10000, "lobby full");
+  for (const c of clients.slice(1)) c.send({ t: "ready", ready: true });
+  await clients[0]!.until((v) => v.members.filter((m) => !m.isHost).every((m) => m.ready), 5000, "ready");
+  clients[0]!.send({ t: "start" });
+  for (const c of clients) await c.until((v) => v.stage === "match" && !!v.match?.me, 5000, "start");
+  const [a, b, c3] = clients as [Client, Client, Client];
+
+  // ── missions: dealt privately ───────────────────────────────────────────────────────────────
+  ok(
+    clients.every((c) => {
+      const mm = c.view!.match!.me!.mission;
+      return mm.offered.length === 2 && mm.chosen === null && mm.offered[0] !== mm.offered[1];
+    }),
+    "every player is dealt 2 different missions and has not chosen yet",
+  );
+  ok(
+    clients.every((c) => (JSON.stringify(c.view).match(/"offered"/g) ?? []).length === 1),
+    "a view holds only its own player's missions, never a rival's",
+  );
+  if (n === 2)
+    ok(
+      clients.every((c) => !c.view!.match!.me!.mission.offered.includes("diplomat")),
+      "Diplomat is not dealt in a 2-player game",
+    );
+  a.send({ t: "mission", pick: 1 });
+  await a.until((v) => v.match!.me!.mission.chosen !== null, 3000, "mission chosen");
+  ok(
+    a.view!.match!.me!.mission.chosen === a.view!.match!.me!.mission.offered[1],
+    "a player chooses a mission",
+  );
+  a.send({ t: "mission", pick: 0 });
+  await sleep(250);
+  ok(a.errors.at(-1) === "Your mission is already chosen.", "the mission choice is final");
+
+  // ── PACTs: a Truce proposal is private to the two players, its acceptance public ─────────────
+  if (n >= 3) {
+    const rawBefore = c3.raw.length;
+    a.send({ t: "pact", kind: "truce", to: b.seatNo, target: null });
+    await b.until((v) => v.match!.me!.pacts.proposals.some((p) => p.to === b.seatNo), 3000, "truce offer");
+    await sleep(200);
+    ok(a.view!.match!.me!.pacts.proposals.length === 1, "the proposer sees their open proposal");
+    ok(
+      c3.view!.match!.me!.pacts.proposals.length === 0 &&
+        !c3.raw.slice(rawBefore).some((r) => r.includes('"proposals":[{')),
+      "a third player never sees a proposal between two others",
+    );
+    const id = b.view!.match!.me!.pacts.proposals[0]!.id;
+    b.send({ t: "pactAnswer", id, accept: true });
+    for (const c of clients) await c.until((v) => v.match!.truces.length === 1, 3000, "truce public");
+    const t = c3.view!.match!.truces[0]!;
+    ok(
+      [t.a, t.b].sort().join() === [a.seatNo, b.seatNo].sort().join() && t.until === t.from + 1,
+      "an accepted Truce is public to everyone and lasts 2 turns",
+    );
+    a.send({ t: "pact", kind: "truce", to: c3.seatNo, target: null });
+    await sleep(250);
+    ok(a.errors.at(-1) === "You already made a Truce this turn.", "one Truce per player per turn");
+    const L = getLayout(n);
+    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: L.coreId });
+    await sleep(250);
+    ok(
+      a.errors.at(-1) === "A Joint Strike can never target the CORE.",
+      "a Joint Strike on the CORE is refused",
+    );
+    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: L.homes[c3.seatNo] });
+    await sleep(250);
+    ok(a.errors.at(-1) === "Home Bases can never be attacked.", "a Joint Strike on a Home Base is refused");
+  } else {
+    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: getLayout(2).homes[b.seatNo] });
+    await sleep(250);
+    ok(!!a.errors.at(-1), "a 2-player game has no Joint Strike");
+  }
+
+  // ── end of turn 1: whoever didn't choose keeps the first mission; proposals expire ───────────
+  for (const c of clients) c.send({ t: "lock", locked: true });
+  for (const c of clients)
+    await c.until((v) => v.match!.turn === 2 && v.match!.phase === "planning", 30000, "turn 2");
+  ok(
+    clients
+      .slice(1)
+      .every((c) => c.view!.match!.me!.mission.chosen === c.view!.match!.me!.mission.offered[0]),
+    "a player who didn't choose by the end of turn 1 keeps the first mission",
+  );
+  ok(
+    clients.every((c) => c.view!.match!.me!.pacts.proposals.length === 0),
+    "unanswered proposals expire at the turn's end",
+  );
+
+  // ── results reveal every mission ─────────────────────────────────────────────────────────────
+  for (const c of clients.slice(1)) c.send({ t: "leave" });
+  await a.until((v) => v.stage === "results", 30000, "results");
+  await sleep(300);
+  const res = a.results ?? a.view!.results;
+  ok(
+    !!res && res.standings.every((r) => r.mission !== null && typeof r.missionDone === "boolean"),
+    "the results reveal every player's mission",
+  );
+  for (const c of clients) if (c.ws.readyState === WebSocket.OPEN) c.ws.close();
+}
+
 function mulberry(a: number) {
   return () => {
     a |= 0;
@@ -520,6 +636,9 @@ await playMatch(3, { reconnect: true });
 await playMatch(4, { depart: true });
 await playMatch(5, {});
 await playMatch(6, { reconnect: true, depart: true });
+await diplomacyMatch(2);
+await diplomacyMatch(3);
+await diplomacyMatch(5);
 await forfeitMatch(2, "leave");
 await forfeitMatch(2, "timeout");
 await forfeitMatch(3, "leave");

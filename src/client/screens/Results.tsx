@@ -10,6 +10,7 @@ import { seatStyle } from "../play/describe.ts";
 import { Avatar } from "../components/Avatar.tsx";
 import { AnimatedNumber, Btn, Ring } from "../components/ui.tsx";
 import { useRemaining } from "../lib/clock.ts";
+import { MISSIONS } from "../../domain/conquest/missions.ts";
 import { sfx } from "../lib/sfx.ts";
 
 const END_TEXT: Record<MatchResults["endReason"], string> = {
@@ -98,7 +99,7 @@ export function Results({
         </h1>
         <p className="muted">
           {r.turnsPlayed} of {r.totalTurns} turns · {r.players} players · Influence: +1 per territory, +5 for
-          the CORE
+          the CORE, +3 for a mission, ±2 for PACTs
         </p>
       </motion.section>
 
@@ -125,6 +126,19 @@ export function Results({
                     {p.territories} territories · {p.troops} troops
                     {p.holdsCore && <b className="gold"> · holds the CORE</b>}
                     {p.departed && <span className="muted"> · forfeited</span>}
+                    {p.mission && (
+                      <span className={`res-mission${p.missionDone ? " is-done" : ""}`}>
+                        <br />
+                        Mission: {MISSIONS[p.mission].name} {p.missionDone ? "✓ +3" : "(not completed)"}
+                      </span>
+                    )}
+                    {p.pactInfluence !== 0 && (
+                      <span className="muted">
+                        {" "}
+                        · PACTs {p.pactInfluence > 0 ? "+" : ""}
+                        {p.pactInfluence}
+                      </span>
+                    )}
                   </span>
                 </div>
                 <span className="rank-score" style={{ color: COLORS[p.color].deep }} title="Influence">

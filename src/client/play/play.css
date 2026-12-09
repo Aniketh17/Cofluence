@@ -447,3 +447,155 @@
 .roster-inf {
   color: var(--sun-deep);
 }
+
+/* ── secret mission (SPEC §11) ─────────────────────────────────────────────────────────── */
+.mission-card h3,
+.pact-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mission-card--choose {
+  border: 2px solid var(--sun);
+  box-shadow:
+    0 0 0 4px rgba(255, 159, 46, 0.18),
+    var(--shadow-sm);
+}
+.mission-options {
+  display: grid;
+  gap: 8px;
+}
+.mission-option {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--sky-200);
+  background: #fff;
+  color: var(--ink-900);
+  cursor: pointer;
+  transition:
+    transform 0.15s var(--ease),
+    border-color 0.15s;
+}
+.mission-option:hover,
+.mission-option:focus-visible {
+  border-color: var(--sun);
+  transform: translateY(-1px);
+}
+.mission-cat {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sun-deep);
+}
+.mission-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-900);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.mission-head > span:first-of-type {
+  flex: 1;
+}
+.mission-count {
+  font-weight: 800;
+  color: var(--sky-700);
+}
+.mission-card.is-done .mission-count {
+  color: var(--leaf);
+}
+.mission-bar {
+  height: 6px;
+  border-radius: 99px;
+  background: var(--sky-100);
+  overflow: hidden;
+  margin: 4px 0 6px;
+}
+.mission-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--sun), var(--gold));
+  transition: width 0.4s var(--ease);
+}
+.mission-card.is-done .mission-bar i {
+  background: var(--leaf);
+}
+.report-mission {
+  color: #8a4b00;
+  font-weight: 700;
+}
+
+/* ── PACTs (SPEC §10) ──────────────────────────────────────────────────────────────────── */
+.pact-offer,
+.pact-joint,
+.pact-picking {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: #fff;
+  border: 1px solid var(--sky-200);
+}
+.pact-offer {
+  border-color: var(--sun);
+  background: #fffaf0;
+}
+.pact-joint {
+  border-color: #f9a8b4;
+  background: #fff5f7;
+}
+.pact-offer p,
+.pact-joint p,
+.pact-picking p {
+  margin: 0 0 6px;
+}
+.pact-out {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 0 6px;
+  color: var(--ink-500);
+}
+.pact-truce {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+.pact-propose {
+  display: grid;
+  gap: 6px;
+}
+.pact-propose select {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--sky-200);
+  background: #fff;
+  font: inherit;
+  color: var(--ink-900);
+}
+.tag-pact,
+.tag-traitor {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+.tag-pact {
+  color: var(--sky-600);
+}
+.tag-traitor {
+  color: var(--danger);
+}

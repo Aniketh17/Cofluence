@@ -1,6 +1,17 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check, Crosshair, Flag, MoveRight, Shield, Swords } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Crosshair,
+  Flag,
+  Handshake,
+  MoveRight,
+  ScrollText,
+  Shield,
+  Swords,
+} from "lucide-react";
 import { Modal, Btn } from "../components/ui.tsx";
 import { getLayout } from "../../domain/hex/layout.ts";
 import { createGame } from "../../domain/conquest/game.ts";
@@ -38,8 +49,13 @@ const SLIDES = [
   },
   {
     title: "The road to the CORE",
-    body: "Own 9 territories with an unbroken chain from your Home Base to a Gate, then attack the CORE from that Gate: its guardian has 6 troops. Hold it with your chain intact for 3 turns and you win. Otherwise, after the last turn, the most Influence wins: 1 per territory, 5 for the CORE.",
+    body: "Own 9 territories with an unbroken chain from your Home Base to a Gate, then, from turn 5, attack the CORE from that Gate: its guardian has 6 troops. Hold it with your chain intact for 3 turns and you win. Otherwise, after the last turn, the most Influence wins.",
     art: "core",
+  },
+  {
+    title: "Missions and PACTs",
+    body: "At the start you pick one of two secret missions: complete it for +3 Influence and +3 troops. During planning you can propose PACTs: a Joint Strike combines two players' attacks on a third player's territory, and a Truce promises two turns of peace. Breaking a Truce is a public Betrayal.",
+    art: "pacts",
   },
 ];
 
@@ -53,6 +69,7 @@ function Art({ kind }: { kind: string }) {
     commands: [Flag, Swords, Shield, MoveRight],
     battle: [Swords, Shield],
     core: [Crosshair],
+    pacts: [ScrollText, Handshake],
   }[kind] ?? [Flag];
   return (
     <div className="ob-icons">
@@ -227,16 +244,57 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
         </ul>
       </section>
       <section>
+        <h3>Secret missions</h3>
+        <ul>
+          <li>
+            You are dealt 2 missions from different categories and choose 1 before the end of turn 1 (or you
+            keep the first). Only you can see it until the results.
+          </li>
+          <li>
+            Completing it once gives <b>+3 Influence</b> and <b>+3 troops</b> on your Home Base (up to 8).
+          </li>
+          <li>
+            Pathfinder: conquer 5 neutral territories. Heartland: a connected group of 8 including your Home
+            Base. Raider: capture 2 territories from opponents. Breaker: win an attack on a fortified
+            territory. Bulwark: repel 2 attacks. Avenger: recapture a territory an opponent took from you.
+            Vanguard: be qualified for the CORE at a turn end. Diplomat: 2 successful Joint Strikes (not in
+            2-player games).
+          </li>
+        </ul>
+      </section>
+      <section>
+        <h3>PACTs</h3>
+        <ul>
+          <li>
+            <b>Joint Strike:</b> propose to one player against one enemy territory of a third player (never
+            the CORE). If accepted, both of you must place your own ATTACK on it, and your forces combine. On
+            a capture the proposer takes it and the partner gains +2 Influence. If one of you doesn't attack,
+            nothing combines and everyone sees it. The same pair can't strike together two turns in a row.
+          </li>
+          <li>
+            <b>Truce:</b> no attacks between the two of you for this turn and the next. It isn't enforced:
+            attacking your Truce partner is a public <b>Betrayal</b>, −2 Influence and a marker for 3 turns.
+          </li>
+          <li>
+            At most one accepted Joint Strike and one Truce per player per turn. A PACT never adds orders or
+            moves troops.
+          </li>
+        </ul>
+      </section>
+      <section>
         <h3>Winning</h3>
         <ul>
           <li>
             <b>CORE victory:</b> qualify (9 territories and an unbroken chain from your Home Base to a Gate),
-            take the CORE from your Gate, then keep it, your 9 territories and your chain for 3 turn ends in a
-            row. Hold 3/3 wins at once. If any condition breaks, Hold goes back to 0.
+            take the CORE from your Gate (it opens to attack on turn 5), then keep it, your 9 territories and
+            your chain for 3 turn ends in a row. Hold 3/3 wins at once. If any condition breaks, Hold goes
+            back to 0.
           </li>
           <li>
-            Otherwise, after the last turn, the most <b>Influence</b> wins: +1 per territory and +5 for
-            holding the CORE. Ties go to more territories, then more troops, then a shared win.
+            Otherwise, after the last turn, the most <b>Influence</b> wins: +1 per territory, +5 for holding
+            the CORE, +3 for your completed mission, +2 per Joint Strike you joined as the partner that
+            captured its target, −2 per betrayal. Ties go to more territories, then more troops, then a shared
+            win.
           </li>
           <li>Home Bases can never be attacked, so nobody is eliminated by play.</li>
           <li>

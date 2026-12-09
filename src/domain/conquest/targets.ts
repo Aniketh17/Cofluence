@@ -8,6 +8,8 @@ import type { BoardLayout } from "../hex/layout.ts";
 export const CORE_QUALIFY_TERRITORIES = 9;
 export const MAX_TROOPS = 8;
 export const REINFORCE_RANGE = 3;
+/** The CORE cannot be attacked before this turn (OPEN-6, approved option a). */
+export const CORE_OPENS_TURN = 5;
 
 export type Command = "conquer" | "attack" | "fortify" | "reinforce";
 
@@ -20,7 +22,12 @@ export interface Territory {
 export interface BoardState {
   layout: BoardLayout;
   territories: readonly Territory[];
+  /** The match turn being planned. CORE attacks open on CORE_OPENS_TURN. */
+  turn: number;
 }
+
+/** Whether the CORE can be attacked on this board's turn (OPEN-6). */
+export const coreOpen = (s: BoardState): boolean => s.turn >= CORE_OPENS_TURN;
 
 /** Troops a territory can send this turn: everything except the one that must stay behind. */
 export const available = (t: Territory): number => Math.max(0, t.troops - 1);
@@ -98,7 +105,7 @@ export function validTargets(s: BoardState, seat: number, command: Command, from
         const t = s.territories[id]!;
         if (layout.tiles[id]!.kind === "home") return false; // Home Bases can never be attacked
         if (id === layout.coreId) {
-          if (!qualified || t.owner === seat) return false;
+          if (!coreOpen(s) || !qualified || t.owner === seat) return false;
           // The CORE is reached only across a bridge from a Gate the attacker owns.
           return sourcesFor(s, seat, id).length > 0;
         }

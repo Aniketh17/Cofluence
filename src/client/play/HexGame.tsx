@@ -14,11 +14,14 @@ import {
   Crown,
   Sprout,
   Flag,
+  Handshake,
   Lock,
   LogOut,
   MoveRight,
   Shield,
+  ScrollText,
   Swords,
+  TriangleAlert,
   Unlock,
   WifiOff,
   X,
@@ -34,8 +37,16 @@ import {
   type OrderKind,
   type OrderSlots,
 } from "../../domain/conquest/orders.ts";
-import { qualification, validTargets, type BoardState } from "../../domain/conquest/targets.ts";
+import {
+  CORE_OPENS_TURN,
+  qualification,
+  validTargets,
+  type BoardState,
+} from "../../domain/conquest/targets.ts";
+import { jointTargetProblem } from "../../domain/conquest/pacts.ts";
+import { MISSIONS } from "../../domain/conquest/missions.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
+import { MissionCard, PactPanel } from "./Diplomacy.tsx";
 import type { MatchView, RoomView, SeatView } from "../../shared/view.ts";
 import { HexMap, type MapArrow, type MapPin } from "../map/HexMap.tsx";
 import { Avatar } from "../components/Avatar.tsx";
@@ -81,7 +92,10 @@ export function HexGame({
 }) {
   const m = view.match!;
   const layout = useMemo(() => getLayout(m.players), [m.players]);
-  const board: BoardState = useMemo(() => ({ layout, territories: m.territories }), [layout, m.territories]);
+  const board: BoardState = useMemo(
+    () => ({ layout, territories: m.territories, turn: m.turn }),
+    [layout, m.territories, m.turn],
+  );
   const seats = useMemo(
     () => m.seats.map((s) => ({ ...seatStyle(s), faded: s.status === "departed" })),
     [m.seats],
@@ -96,6 +110,8 @@ export function HexGame({
   const [slot, setSlot] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  /** Partner seat while choosing a Joint Strike target on the map. */
+  const [pactPick, setPactPick] = useState<number | null>(null);
   /** Why the last tapped territory can't take the chosen command (H-14: always explain a refusal). */
   const [refusal, setRefusal] = useState<string | null>(null);
   useEffect(() => setRefusal(null), [draft?.kind, draft?.from, draft?.to, slot]);
@@ -103,6 +119,7 @@ export function HexGame({
   // New turn: reset the draft and start at the first slot.
   useEffect(() => {
     setDraft(null);
+    setPactPick(null);
     setSlot(0);
     if (m.phase === "planning") sfx.play("phase");
     else if (m.phase === "resolution" && m.lastReport?.battles.some((b) => b.captor !== null))
@@ -179,6 +196,35 @@ export function HexGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.kind, draft?.from, board, mySeat, slots, slot, editable]);
 
+  /** Valid Joint Strike targets while picking one, from the rules the server checks (SPEC §10). */
+  const pactCtx = () => ({
+    board,
+    turn: m.turn,
+    players: m.players,
+    active: m.seats.map((x) => x.status === "active"),
+  });
+  const pactTargets = useMemo(() => {
+    if (pactPick === null || mySeat === null || !editable) return null;
+    const ids = new Set<number>();
+    for (const t of layout.tiles)
+      if (jointTargetProblem(pactCtx(), mySeat, pactPick, t.id) === null) ids.add(t.id);
+    return ids;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pactPick, board, mySeat, editable]);
+
+  /** Starts an ATTACK aimed at a territory (the Joint Strike target), if one is possible. */
+  const attackTarget = (to: number) => {
+    if (!editable) return;
+    setPactPick(null);
+    const src = bestSource("attack", to);
+    if (!src) {
+      setDraft({ kind: "attack", from: null, to: null, count: 8 });
+      setRefusal("You have no troops next to the target that can attack it.");
+      return;
+    }
+    setDraft({ kind: "attack", from: src.from, to, count: src.max });
+  };
+
   /** The order the draft describes right now, or null if it's incomplete. */
   const pending: Order | null = useMemo(() => {
     if (!draft || draft.to === null) return null;
@@ -204,6 +250,7 @@ export function HexGame({
   const pickCommand = (kind: OrderKind) => {
     if (!editable) return;
     sfx.play("select");
+    setPactPick(null);
     setDraft({ kind, from: null, to: null, count: 8 });
     // On a phone the commands sit below the map: bring the board back so its highlighted targets show.
     const map = mapRef.current;
@@ -240,6 +287,19 @@ export function HexGame({
   };
 
   const onTileTap = (id: number) => {
+    if (pactPick !== null && editable && mySeat !== null) {
+      const why = jointTargetProblem(pactCtx(), mySeat, pactPick, id);
+      if (why) {
+        sfx.play("blocked");
+        setRefusal(why);
+        return;
+      }
+      sfx.play("select");
+      send({ t: "pact", kind: "joint", to: pactPick, target: id });
+      setPactPick(null);
+      setRefusal(null);
+      return;
+    }
     if (!draft || !editable || mySeat === null) return;
     const refuse = () => {
       sfx.play("blocked");
@@ -328,6 +388,7 @@ export function HexGame({
     const cmd = ({ c: "conquer", a: "attack", f: "fortify", r: "reinforce" } as const)[k as "c"];
     if (cmd && editable) pickCommand(cmd);
     else if (["1", "2", "3"].includes(k) && editable) editSlot(Number(k) - 1);
+    else if (k === "escape" && pactPick !== null) setPactPick(null);
     else if (k === "escape" && draft) setDraft(null);
     else if (k === "enter" && pending && el?.tagName !== "BUTTON") confirm();
     else if (k === "l" && planning) toggleLock();
@@ -433,8 +494,14 @@ export function HexGame({
             territories={m.territories}
             seats={seats}
             fortified={resolving ? new Set(report?.fortified ?? []) : myShields}
-            highlight={targets ? { ids: targets, tone: draft!.kind } : null}
-            dimOthers={!!draft}
+            highlight={
+              pactTargets
+                ? { ids: pactTargets, tone: "attack" }
+                : targets
+                  ? { ids: targets, tone: draft!.kind }
+                  : null
+            }
+            dimOthers={!!draft || pactTargets !== null}
             selected={draft?.to ?? null}
             marked={marked}
             focusSeat={mySeat}
@@ -447,6 +514,17 @@ export function HexGame({
               return `${tileName(layout, id, m.seats)}, ${t.owner === null ? "neutral" : (m.seats[t.owner]?.name ?? "")}, ${t.troops} troops`;
             }}
           />
+          {pactPick !== null && editable && (
+            <div className="play-hint">
+              Tap a highlighted enemy territory to strike together with {m.seats[pactPick]?.name}.
+              {pactTargets && pactTargets.size === 0 && <b> No territory qualifies right now.</b>}
+              {refusal && (
+                <span className="play-hint__why" role="alert">
+                  {refusal}
+                </span>
+              )}
+            </div>
+          )}
           {draft && editable && (
             <div className="play-hint">
               {draft.kind === "reinforce" && draft.from === null
@@ -592,8 +670,23 @@ export function HexGame({
             </section>
           )}
 
+          <MissionCard m={m} send={send} />
+          <PactPanel
+            m={m}
+            layout={layout}
+            send={send}
+            editable={editable}
+            picking={pactPick}
+            onPickTarget={(p) => {
+              setDraft(null);
+              setRefusal(null);
+              setPactPick(p);
+              if (p !== null) mapRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }}
+            onAttack={attackTarget}
+          />
           <CoreTracker m={m} board={board} you={mySeat} />
-          <Roster seats={m.seats} you={mySeat} planning={m.phase === "planning"} />
+          <Roster seats={m.seats} you={mySeat} planning={m.phase === "planning"} truces={m.truces} />
         </aside>
       </div>
 
@@ -813,6 +906,31 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
               {r.recovery.map((s) => m.seats[s]?.name).join(", ")}.
             </li>
           )}
+          {m.lastPacts?.joint.map((j, i) => (
+            <li key={`j${i}`}>
+              <Handshake size={14} /> Joint Strike by {m.seats[j.proposer]?.name} and{" "}
+              {m.seats[j.partner]?.name} on {name(j.target)}:{" "}
+              {j.outcome === "captured"
+                ? `captured. ${m.seats[j.partner]?.name} gains +2 Influence.`
+                : j.outcome === "failed"
+                  ? "the combined attack failed."
+                  : j.outcome === "both-missing"
+                    ? "neither partner attacked."
+                    : `${m.seats[j.outcome === "partner-missing" ? j.partner : j.proposer]?.name} didn't attack, so nothing combined.`}
+            </li>
+          ))}
+          {m.lastPacts?.betrayals.map((b, i) => (
+            <li key={`t${i}`} className="warn">
+              <TriangleAlert size={14} /> Betrayal: {m.seats[b.seat]?.name} attacked{" "}
+              {m.seats[b.against]?.name} during their Truce. −2 Influence and a Betrayal marker for 3 turns.
+            </li>
+          ))}
+          {m.me?.missionJustDone && m.me.mission.chosen && (
+            <li className="report-mission">
+              <ScrollText size={14} /> Secret mission complete: {MISSIONS[m.me.mission.chosen].name}! +3
+              Influence and +3 troops on your Home Base.
+            </li>
+          )}
           {mine.map((d, i) => (
             <li key={`d${i}`} className="warn">
               Your order {d.slot + 1} was dropped: {d.reason}
@@ -825,7 +943,22 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
   );
 }
 
-function Roster({ seats, you, planning }: { seats: SeatView[]; you: number | null; planning: boolean }) {
+function Roster({
+  seats,
+  you,
+  planning,
+  truces,
+}: {
+  seats: SeatView[];
+  you: number | null;
+  planning: boolean;
+  truces: MatchView["truces"];
+}) {
+  const truceWith = (seat: number) =>
+    truces
+      .filter((t) => t.a === seat || t.b === seat)
+      .map((t) => seats[t.a === seat ? t.b : t.a]?.name)
+      .join(", ");
   const order = [...seats].sort(
     (a, b) =>
       Number(a.status === "departed") - Number(b.status === "departed") ||
@@ -851,6 +984,18 @@ function Roster({ seats, you, planning }: { seats: SeatView[]; you: number | nul
             <span className="roster-name">
               {s.name}
               {s.seat === you && <span className="muted"> (you)</span>}
+              {truceWith(s.seat) && (
+                <span className="tag-pact" title={`Truce with ${truceWith(s.seat)}`}>
+                  <Handshake size={12} />
+                  <span className="sr-only">Truce with {truceWith(s.seat)}</span>
+                </span>
+              )}
+              {s.traitor && (
+                <span className="tag-traitor" title="Broke a Truce: Betrayal marker">
+                  <TriangleAlert size={12} />
+                  <span className="sr-only">Betrayal marker</span>
+                </span>
+              )}
               {s.status === "departed" ? (
                 <span className="muted tiny"> left</span>
               ) : !s.connected ? (
@@ -899,7 +1044,15 @@ function CoreTracker({ m, board, you }: { m: MatchView; board: BoardState; you: 
           </span>
         </p>
       ) : (
-        <p className="muted tiny">Unheld. Its guardian has 6 troops, so an assault needs at least 7.</p>
+        <p className="muted tiny">
+          Unheld. Its guardian has 6 troops, so an assault needs at least 7.
+          {m.turn < CORE_OPENS_TURN && (
+            <>
+              {" "}
+              <b className="core-closed">The CORE opens to attack on turn {CORE_OPENS_TURN}.</b>
+            </>
+          )}
+        </p>
       )}
       <ul className="qual-list">
         {m.seats
@@ -928,7 +1081,7 @@ function CoreTracker({ m, board, you }: { m: MatchView; board: BoardState; you: 
       </ul>
       <p className="muted tiny">
         Qualify with 9 territories and an unbroken chain from your Home Base to a Gate, then attack from that
-        Gate. Hold the CORE with the chain intact for 3 turns to win.
+        Gate (from turn {CORE_OPENS_TURN}). Hold the CORE with the chain intact for 3 turns to win.
       </p>
     </section>
   );

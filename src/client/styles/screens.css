@@ -994,3 +994,11 @@
 .results-board svg {
   max-height: none;
 }
+
+.res-mission {
+  color: var(--ink-500);
+}
+.res-mission.is-done {
+  color: #1e8a3c;
+  font-weight: 700;
+}

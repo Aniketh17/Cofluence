@@ -3,6 +3,7 @@ import { DIRECTIONS, disc, hexDistance, hexKey, ring, SYMMETRIES } from "../src/
 import { getLayout, MAX_PLAYERS, MIN_PLAYERS, isSupportedPlayerCount } from "../src/domain/hex/layout.ts";
 import { measure, walkDistances } from "../src/domain/hex/fairness.ts";
 import {
+  CORE_OPENS_TURN,
   CORE_QUALIFY_TERRITORIES,
   qualification,
   validTargets,
@@ -114,7 +115,8 @@ function blank(n: number): BoardState & { territories: Territory[] } {
   const territories: Territory[] = layout.tiles.map(() => ({ owner: null, troops: 0 }));
   layout.homes.forEach((h, s) => (territories[h] = { owner: s, troops: 4 }));
   territories[layout.coreId] = { owner: null, troops: 6 };
-  return { layout, territories };
+  // Unit boards plan on the first turn the CORE is open; the turn limit has its own tests.
+  return { layout, territories, turn: CORE_OPENS_TURN };
 }
 
 describe("valid targets", () => {
