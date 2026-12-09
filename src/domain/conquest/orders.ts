@@ -146,6 +146,53 @@ export function checkOrders(board: BoardState, seat: number, slots: OrderSlots):
   return { ok: true };
 }
 
+/**
+ * Troop budget of one source, given the player's OTHER orders (every slot except `slot`), using
+ * the same accounting as checkOrders (I-10). The planner shows this so a player always knows how
+ * many troops an order will use and why a larger number is refused (H-14).
+ */
+export interface SourceBudget {
+  /** Troops on the territory at the start of the turn. */
+  troops: number;
+  /** Troops arriving by the player's own REINFORCE orders (they may attack, never move on). */
+  incoming: number;
+  /** Troops already sent by the player's other orders (REINFORCE, ATTACK, 1 per CONQUER). */
+  committed: number;
+  /** Most troops a new ATTACK (or CONQUER, which needs 1) could still send. */
+  freeToAttack: number;
+  /** Most troops a new REINFORCE could still move out (before the destination's cap). */
+  freeToMove: number;
+}
+
+export function sourceBudget(
+  board: BoardState,
+  seat: number,
+  slots: OrderSlots,
+  slot: number,
+  from: number,
+): SourceBudget {
+  let rIn = 0;
+  let rOut = 0;
+  let aOut = 0;
+  slots.forEach((o, i) => {
+    if (!o || i === slot) return;
+    if (o.kind === "reinforce") {
+      if (o.from === from) rOut += o.count;
+      if (o.to === from) rIn += o.count;
+    } else if (o.kind === "attack" && o.from === from) aOut += o.count;
+    else if (o.kind === "conquer" && o.from === from) aOut += 1;
+  });
+  const troops = board.territories[from]!.troops;
+  const freeToAttack = Math.max(0, troops + rIn - 1 - rOut - aOut);
+  return {
+    troops,
+    incoming: rIn,
+    committed: rOut + aOut,
+    freeToAttack,
+    freeToMove: Math.max(0, Math.min(troops - 1 - rOut, freeToAttack)),
+  };
+}
+
 /** The largest count that keeps the slot set valid, for the planner's stepper. 0 if none fits. */
 export function maxCount(
   board: BoardState,

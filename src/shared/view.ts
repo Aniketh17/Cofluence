@@ -6,7 +6,7 @@
  * turn report, after the turn has been resolved.
  */
 import type { ColorId, EmblemId, MatchConfig } from "../domain/constants.ts";
-import type { GamePhase } from "../domain/conquest/game.ts";
+import type { CoreState, EndReason, GamePhase } from "../domain/conquest/game.ts";
 import type { OrderSlots } from "../domain/conquest/orders.ts";
 import type { TurnReport } from "../domain/conquest/resolve.ts";
 import type { Territory } from "../domain/conquest/targets.ts";
@@ -36,8 +36,11 @@ export interface SeatView {
   locked: boolean;
   connected: boolean;
   graceUntil: number | null;
+  /** CORE excluded; 0 once departed (the abandoned Home Base counts for nothing). */
   territories: number;
   troops: number;
+  /** SPEC §14 Influence so far. */
+  influence: number;
 }
 
 export interface MatchView {
@@ -53,6 +56,10 @@ export interface MatchView {
   /** Public after resolution: what happened last turn, and the board it started from. */
   lastReport: TurnReport | null;
   lastBoard: Territory[] | null;
+  /** Public CORE tracker: holder and Hold progress (0–3). */
+  core: CoreState;
+  /** Set during the resolution that decided the match ("core" or "forfeit"); the match ends after it. */
+  pendingEnd: EndReason | null;
   /** Only the viewer's own private data. */
   me: { seat: number; orders: OrderSlots; locked: boolean } | null;
 }
@@ -66,7 +73,9 @@ export interface StandingView {
   territories: number;
   troops: number;
   holdsCore: boolean;
+  influence: number;
   departed: boolean;
+  winner: boolean;
   rank: number;
 }
 
@@ -74,8 +83,9 @@ export interface MatchResults {
   players: number;
   turnsPlayed: number;
   totalTurns: number;
-  endReason: "turns" | "players";
+  endReason: EndReason;
   standings: StandingView[];
+  core: CoreState;
   board: Territory[];
 }
 

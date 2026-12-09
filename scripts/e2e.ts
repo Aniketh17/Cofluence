@@ -44,6 +44,7 @@ class Client {
   raw: string[] = [];
   errors: string[] = [];
   results: MatchResults | null = null;
+  closed: string | null = null;
   seq = Date.now() * 1000;
   seat: Seat;
   constructor(seat: Seat) {
@@ -65,6 +66,7 @@ class Client {
         if (m.t === "state") this.view = m.view;
         if (m.t === "results") this.results = m.results;
         if (m.t === "error") this.errors.push(m.message);
+        if (m.t === "closed") this.closed = m.reason;
       });
     });
   }
@@ -362,6 +364,15 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
         5000,
         "departure",
       );
+      // a departed player cannot rejoin the match
+      const back = new Client(leaver.seat);
+      await back.connect();
+      await sleep(400);
+      ok(
+        back.view === null && back.errors.some((e) => e.startsWith("You left this match")),
+        "a departed player cannot rejoin the match (refused with SEAT_GONE)",
+      );
+      back.ws.close();
       const terr = clients[0]!.view!.match?.territories ?? [];
       ok(
         terr.every((t, id) => t.owner !== seatL || id === layout.homes[seatL]),
@@ -388,10 +399,28 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
   await sleep(300);
   const res = clients[0]!.results ?? final.results;
   ok(
-    res && res.turnsPlayed === 12 && res.standings.length === n,
-    `results after ${res?.turnsPlayed} turns with ${res?.standings.length} standings`,
+    res &&
+      res.standings.length === n &&
+      ((res.endReason === "turns" && res.turnsPlayed === 12) || res.endReason === "core"),
+    `match ended by ${res?.endReason} after ${res?.turnsPlayed} turns with ${res?.standings.length} standings`,
   );
-  ok(res && res.standings.some((s) => s.rank === 1), "someone is ranked first");
+  ok(
+    res &&
+      res.standings.some((s) => s.winner && s.rank === 1) &&
+      !res.standings.some((s) => s.winner && s.departed),
+    "the winner ranks first and no departed player wins",
+  );
+  if (res?.endReason === "core")
+    ok(
+      res.core.hold === 3 && res.standings.find((s) => s.winner)!.seat === res.core.holder,
+      "a CORE win means Hold 3/3",
+    );
+  ok(
+    clients.every((c) =>
+      c.raw.every((r) => !r.includes('"t":"state"') || !r.includes('"match":{') || r.includes('"core":{')),
+    ),
+    "every match view carries the public CORE tracker",
+  );
   ok(res && res.board.length === layout.tiles.length, "results include the final board");
   if (opts.depart)
     ok(
@@ -412,6 +441,68 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
   }
 }
 
+/** Two players: one forfeits (by Leave, or by not returning within the grace period); the other wins. */
+async function forfeitMatch(n: number, mode: "leave" | "timeout") {
+  console.log(`\n▶ Forfeit with ${n} players by ${mode}`);
+  const host = await post("/api/rooms", { name: "Host", color: colors[0], emblem: EMBLEM_IDS[0] });
+  const seats: Seat[] = [{ name: "Host", code: host.code!, playerId: host.playerId!, token: host.token! }];
+  for (let i = 1; i < n; i++) {
+    const j = await post(`/api/rooms/${host.code}/join`, {
+      name: `P${i}`,
+      color: colors[i],
+      emblem: EMBLEM_IDS[i],
+    });
+    seats.push({ name: `P${i}`, code: host.code!, playerId: j.playerId!, token: j.token! });
+  }
+  const clients = seats.map((x) => new Client(x));
+  for (const c of clients) await c.connect();
+  for (const c of clients) await c.until((v) => v.members.length === n, 10000, "lobby full");
+  for (const c of clients.slice(1)) c.send({ t: "ready", ready: true });
+  await clients[0]!.until((v) => v.members.filter((m) => !m.isHost).every((m) => m.ready), 5000, "ready");
+  clients[0]!.send({ t: "start" });
+  for (const c of clients) await c.until((v) => v.stage === "match" && !!v.match?.me, 5000, "start");
+  const quitter = clients[n - 1]!;
+  const stayers = clients.slice(0, -1);
+  const seatQ = quitter.seatNo;
+  if (mode === "leave") quitter.send({ t: "leave" });
+  else quitter.ws.terminate();
+  if (n === 2) {
+    const v = await stayers[0]!.until((x) => x.stage === "results", 30000, "forfeit results");
+    await sleep(300);
+    const res = stayers[0]!.results ?? v.results;
+    ok(res?.endReason === "forfeit", `${mode}: the match ends as a forfeit`);
+    const w = res?.standings.find((x) => x.winner);
+    ok(w?.id === stayers[0]!.seat.playerId && w.rank === 1, `${mode}: the remaining player wins by forfeit`);
+    const q = res?.standings.find((x) => x.seat === seatQ);
+    ok(
+      q?.departed && q.rank === 2 && q.influence === 0,
+      `${mode}: the forfeiting player ranks last with nothing`,
+    );
+  } else {
+    await stayers[0]!.until((x) => x.match?.seats[seatQ]?.status === "departed", 30000, "departed");
+    ok(stayers[0]!.view!.stage === "match", `${mode}: with ${n - 1} players left the match continues`);
+    const t = stayers[0]!.view!.match!;
+    ok(
+      t.seats[seatQ]!.territories === 0 && t.seats[seatQ]!.influence === 0,
+      `${mode}: an abandoned Home Base counts for nothing`,
+    );
+  }
+  if (mode === "timeout") {
+    const back = new Client(quitter.seat);
+    await back.connect();
+    await sleep(400);
+    ok(
+      back.view === null ||
+        back.view.stage !== "match" ||
+        back.view.match?.me === null ||
+        back.closed !== null,
+      "timeout: returning after the grace period does not restore the seat",
+    );
+    back.ws.close();
+  }
+  for (const c of clients) if (c.ws.readyState === WebSocket.OPEN) c.ws.close();
+}
+
 function mulberry(a: number) {
   return () => {
     a |= 0;
@@ -429,5 +520,9 @@ await playMatch(3, { reconnect: true });
 await playMatch(4, { depart: true });
 await playMatch(5, {});
 await playMatch(6, { reconnect: true, depart: true });
+await forfeitMatch(2, "leave");
+await forfeitMatch(2, "timeout");
+await forfeitMatch(3, "leave");
+await forfeitMatch(4, "timeout");
 console.log(failures ? `\n${failures} of ${checks} check(s) FAILED` : `\nAll ${checks} e2e checks passed`);
 process.exit(failures ? 1 : 0);

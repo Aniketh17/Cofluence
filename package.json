@@ -23,7 +23,8 @@
     "deploy": "vite build && wrangler deploy",
     "dev:api": "wrangler dev --port 8787",
     "dev:web": "vite",
-    "qa:lab": "node scripts/lab-shots.mjs"
+    "qa:lab": "node scripts/lab-shots.mjs",
+    "simulate": "node --experimental-strip-types scripts/simulate.ts"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.3.1",

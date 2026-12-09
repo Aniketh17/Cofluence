@@ -531,7 +531,8 @@ describe("three-order combinations and exploits", () => {
   it("orders are optional: three empty slots change nothing but growth", () => {
     const b = blank(6);
     const r = run(b, {});
-    expect(r.territories[b.layout.homes[0]!]).toEqual({ owner: 0, troops: 6 });
+    // a lone Home Base is a 1-territory player, so it gets recovery growth (H-17): 4 + 3
+    expect(r.territories[b.layout.homes[0]!]).toEqual({ owner: 0, troops: 7 });
     expect(r.report.battles).toEqual([]);
   });
 
@@ -803,7 +804,7 @@ describe("planning, locking and the turn clock", () => {
     expect(play([0, 1, 2, 3])).toEqual(play([3, 1, 0, 2]));
   });
 
-  it("a departed player's land turns neutral, their Home Base stays, and 1 player left ends the match", () => {
+  it("a departed player's land turns neutral, their Home Base is abandoned, and the last player wins by forfeit", () => {
     const g = createGame(3, 12, T0);
     const L = getLayout(3);
     const a = L.adjacency[L.homes[2]!]![0]!;
@@ -816,7 +817,8 @@ describe("planning, locking and the turn clock", () => {
     expect(setLocked(g, 2, true).ok).toBe(false);
     depart(g, 1, T0 + PLANNING_MS + 2);
     expect(g.phase).toBe("ended");
-    expect(g.endReason).toBe("players");
+    expect(g.endReason).toBe("forfeit");
+    expect(g.winners).toEqual([0]);
   });
 
   it("standings rank by territories, then troops, with shared ranks on ties", () => {

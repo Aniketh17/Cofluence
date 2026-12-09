@@ -11,6 +11,8 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   Check,
   Crosshair,
+  Crown,
+  Sprout,
   Flag,
   Lock,
   LogOut,
@@ -24,12 +26,15 @@ import {
 import { getLayout } from "../../domain/hex/layout.ts";
 import {
   checkOrders,
+  checkSingle,
   maxCount,
+  sourceBudget,
   type Order,
+  type SourceBudget,
   type OrderKind,
   type OrderSlots,
 } from "../../domain/conquest/orders.ts";
-import { available, qualification, validTargets, type BoardState } from "../../domain/conquest/targets.ts";
+import { qualification, validTargets, type BoardState } from "../../domain/conquest/targets.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import type { MatchView, RoomView, SeatView } from "../../shared/view.ts";
 import { HexMap, type MapArrow, type MapPin } from "../map/HexMap.tsx";
@@ -77,7 +82,10 @@ export function HexGame({
   const m = view.match!;
   const layout = useMemo(() => getLayout(m.players), [m.players]);
   const board: BoardState = useMemo(() => ({ layout, territories: m.territories }), [layout, m.territories]);
-  const seats = useMemo(() => m.seats.map(seatStyle), [m.seats]);
+  const seats = useMemo(
+    () => m.seats.map((s) => ({ ...seatStyle(s), faded: s.status === "departed" })),
+    [m.seats],
+  );
   const me = m.me;
   const mySeat = me?.seat ?? null;
   const slots: OrderSlots = useMemo(() => me?.orders ?? [null, null, null], [me?.orders]);
@@ -88,6 +96,9 @@ export function HexGame({
   const [slot, setSlot] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  /** Why the last tapped territory can't take the chosen command (H-14: always explain a refusal). */
+  const [refusal, setRefusal] = useState<string | null>(null);
+  useEffect(() => setRefusal(null), [draft?.kind, draft?.from, draft?.to, slot]);
 
   // New turn: reset the draft and start at the first slot.
   useEffect(() => {
@@ -101,6 +112,7 @@ export function HexGame({
   const remaining = useRemaining(m.phaseEndsAt);
   const total = m.phaseEndsAt - m.phaseStartedAt;
   const lastTick = useRef(0);
+  const mapRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const s = Math.ceil(remaining / 1000);
     if (m.phase === "planning" && s <= 5 && s > 0 && s !== lastTick.current) {
@@ -193,16 +205,53 @@ export function HexGame({
     if (!editable) return;
     sfx.play("select");
     setDraft({ kind, from: null, to: null, count: 8 });
+    // On a phone the commands sit below the map: bring the board back so its highlighted targets show.
+    const map = mapRef.current;
+    if (map && window.matchMedia("(max-width: 900px)").matches && map.getBoundingClientRect().top < 0)
+      map.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  /** The reason a tapped, non-highlighted territory can't take the current command. */
+  const explain = (id: number): string => {
+    if (mySeat === null || !draft) return "";
+    const t = m.territories[id]!;
+    let probe: Order;
+    if (draft.kind === "fortify") probe = { kind: "fortify", at: id };
+    else if (draft.kind === "reinforce") {
+      if (draft.from === null) {
+        if (t.owner !== mySeat) return "Troops can only move out of your own territory.";
+        return "That territory has no troops it can move: one must always stay behind, and your other orders may already use the rest.";
+      }
+      probe = { kind: "reinforce", from: draft.from, to: id, count: 1 };
+    } else {
+      const own = layout.adjacency[id]!.find((n) => m.territories[n]!.owner === mySeat);
+      if (own === undefined)
+        return `${COMMAND_LABEL[draft.kind]} only reaches a territory next to one you own.`;
+      probe =
+        draft.kind === "conquer"
+          ? { kind: "conquer", from: own, to: id }
+          : { kind: "attack", from: own, to: id, count: 1 };
+    }
+    const single = checkSingle(board, mySeat, probe);
+    if (single) return single;
+    const set = checkOrders(board, mySeat, withSlot(probe));
+    if (!set.ok) return set.reason;
+    return "Your other orders already use the troops this would need.";
   };
 
   const onTileTap = (id: number) => {
     if (!draft || !editable || mySeat === null) return;
+    const refuse = () => {
+      sfx.play("blocked");
+      setRefusal(explain(id));
+    };
     if (draft.kind === "reinforce") {
       if (draft.from === null || id === draft.from) {
         if (targets?.has(id) && draft.from === null) {
           sfx.play("tap");
           setDraft({ ...draft, from: id, to: null });
         } else if (id === draft.from) setDraft({ ...draft, from: null, to: null });
+        else refuse();
         return;
       }
       if (targets?.has(id)) {
@@ -214,7 +263,7 @@ export function HexGame({
           count: 1,
         });
         setDraft({ ...draft, to: id, count: max });
-      }
+      } else refuse();
       return;
     }
     if (targets?.has(id)) {
@@ -231,7 +280,10 @@ export function HexGame({
     ) {
       const src = bestSource(draft.kind, draft.to, id);
       if (src && src.from === id) setDraft({ ...draft, from: id, count: src.max });
+      else refuse();
+      return;
     }
+    refuse();
   };
 
   const confirm = () => {
@@ -265,6 +317,28 @@ export function HexGame({
     setDraft(null);
     send({ t: "lock", locked: !locked });
   };
+
+  // Keyboard: C / A / F / R pick a command, 1–3 pick a slot, Enter confirms, Esc cancels, L locks.
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || confirmLeave) return;
+    const el = e.target as HTMLElement | null;
+    if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA")) return;
+    const k = e.key.toLowerCase();
+    const cmd = ({ c: "conquer", a: "attack", f: "fortify", r: "reinforce" } as const)[k as "c"];
+    if (cmd && editable) pickCommand(cmd);
+    else if (["1", "2", "3"].includes(k) && editable) editSlot(Number(k) - 1);
+    else if (k === "escape" && draft) setDraft(null);
+    else if (k === "enter" && pending && el?.tagName !== "BUTTON") confirm();
+    else if (k === "l" && planning) toggleLock();
+    else return;
+    e.preventDefault();
+  };
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, []);
 
   // ── map decorations ─────────────────────────────────────────────────────────────────────────
   const resolving = m.phase !== "planning";
@@ -303,7 +377,6 @@ export function HexGame({
   if (draft?.kind === "reinforce" && draft.from !== null) marked.add(draft.from);
   if (pending && pending.kind !== "fortify") marked.add(pending.from);
 
-  const q = mySeat !== null ? qualification(board, mySeat) : null;
   const lockedCount = m.seats.filter((s) => s.status === "active" && s.locked).length;
   const activeCount = m.seats.filter((s) => s.status === "active").length;
   const placed = slots.filter(Boolean).length;
@@ -354,7 +427,7 @@ export function HexGame({
       </header>
 
       <div className="play-body">
-        <section className="play-map">
+        <section className="play-map" ref={mapRef}>
           <HexMap
             layout={layout}
             territories={m.territories}
@@ -367,7 +440,12 @@ export function HexGame({
             focusSeat={mySeat}
             pins={pins}
             arrows={arrows}
+            coreHold={m.core.holder !== null ? { seat: m.core.holder, hold: m.core.hold } : null}
             onTileTap={onTileTap}
+            tileLabel={(id) => {
+              const t = m.territories[id]!;
+              return `${tileName(layout, id, m.seats)}, ${t.owner === null ? "neutral" : (m.seats[t.owner]?.name ?? "")}, ${t.troops} troops`;
+            }}
           />
           {draft && editable && (
             <div className="play-hint">
@@ -379,6 +457,11 @@ export function HexGame({
                     ? "Tap another of your territories next to the target to send from there instead."
                     : null}
               {targets && targets.size === 0 && <b> No valid targets for this command right now.</b>}
+              {refusal && (
+                <span className="play-hint__why" role="alert">
+                  {refusal}
+                </span>
+              )}
             </div>
           )}
         </section>
@@ -398,6 +481,15 @@ export function HexGame({
                     key={i}
                     className={`slot${i === slot && editable ? " is-active" : ""}${o ? " is-filled" : ""}`}
                     onClick={() => editSlot(i)}
+                    tabIndex={editable ? 0 : undefined}
+                    role={editable ? "button" : undefined}
+                    aria-label={`Order ${i + 1}: ${o ? describeOrder(o, layout, m.seats) : "empty"}`}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        editSlot(i);
+                      }
+                    }}
                   >
                     <span className="slot__n">{i + 1}</span>
                     {o ? (
@@ -443,6 +535,8 @@ export function HexGame({
                           type="button"
                           className={`cmd tone-${k}${draft?.kind === k ? " is-on" : ""}`}
                           onClick={() => pickCommand(k)}
+                          aria-keyshortcuts={k[0]!.toUpperCase()}
+                          aria-pressed={draft?.kind === k}
                         >
                           <I size={18} />
                           {COMMAND_LABEL[k]}
@@ -454,6 +548,11 @@ export function HexGame({
                   {draft && pending && (
                     <Preview
                       order={pending}
+                      budget={
+                        pending.kind !== "fortify" && mySeat !== null
+                          ? sourceBudget(board, mySeat, slots, slot, pending.from)
+                          : null
+                      }
                       max={pendingMax}
                       m={m}
                       layout={layout}
@@ -493,43 +592,24 @@ export function HexGame({
             </section>
           )}
 
-          {q && (
-            <section className="card core-card">
-              <h3>
-                <Crosshair size={16} /> Road to the CORE
-              </h3>
-              <div className="qual">
-                <span className={q.territories >= q.needed ? "ok" : ""}>
-                  {q.territories}/{q.needed} territories
-                </span>
-                <span className={q.routeConnected ? "ok" : ""}>
-                  {q.routeConnected ? "Route to a Gate connected" : "No connected route to a Gate"}
-                </span>
-              </div>
-              <p className="muted tiny">
-                {q.qualified
-                  ? "You may attack the CORE from a Gate you own. Its guardian has 6, so send at least 7."
-                  : "Qualify with 9 territories and an unbroken chain from your Home Base to a Gate."}
-              </p>
-            </section>
-          )}
-
+          <CoreTracker m={m} board={board} you={mySeat} />
           <Roster seats={m.seats} you={mySeat} planning={m.phase === "planning"} />
         </aside>
       </div>
 
       <Modal open={confirmLeave} label="Leave match" onClose={() => setConfirmLeave(false)}>
         <div className="closed-modal">
-          <h2>Leave the match?</h2>
+          <h2>Forfeit the match?</h2>
           <p className="muted">
-            You can't come back to this match. Your territory (except your Home Base) becomes neutral.
+            Leaving now is a <b>forfeit</b>. You can't rejoin this match and you'll rank last. Your territory
+            becomes neutral and your Home Base is abandoned.
           </p>
           <div className="row-gap">
-            <Btn className="btn btn--ghost" onClick={() => setConfirmLeave(false)}>
-              Stay
+            <Btn className="btn btn--primary" onClick={() => setConfirmLeave(false)} autoFocus>
+              Keep playing
             </Btn>
             <Btn className="btn btn--danger" onClick={onLeave}>
-              <LogOut size={18} /> Leave
+              <LogOut size={18} /> Forfeit and leave
             </Btn>
           </div>
         </div>
@@ -540,6 +620,7 @@ export function HexGame({
 
 function Preview({
   order,
+  budget,
   max,
   m,
   layout,
@@ -548,6 +629,7 @@ function Preview({
   onCancel,
 }: {
   order: Order;
+  budget: SourceBudget | null;
   max: number;
   m: MatchView;
   layout: ReturnType<typeof getLayout>;
@@ -556,6 +638,12 @@ function Preview({
   onCancel: () => void;
 }) {
   const name = (id: number) => tileName(layout, id, m.seats);
+  const box = useRef<HTMLDivElement>(null);
+  // On a phone the preview opens below the map: bring it (and its Confirm button) on screen once.
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 900px)").matches)
+      box.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, []);
   let body: React.ReactNode;
   switch (order.kind) {
     case "fortify":
@@ -588,8 +676,7 @@ function Preview({
       body = (
         <>
           <p>
-            <b>Attack {name(order.to)}</b> from {name(order.from)} ({available(m.territories[order.from]!)}{" "}
-            can leave now).
+            <b>Attack {name(order.to)}</b> from {name(order.from)}.
           </p>
           <ul className="outlook">
             <li>{guardian ? `Against the guardian: ${o.open}` : `If not fortified: ${o.open}`}</li>
@@ -604,9 +691,22 @@ function Preview({
     }
   }
   const hasCount = order.kind === "attack" || order.kind === "reinforce";
+  const free = budget ? (order.kind === "reinforce" ? budget.freeToMove : budget.freeToAttack) : 0;
   return (
-    <motion.div className="preview" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
+    <motion.div ref={box} className="preview" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}>
       {body}
+      {budget && order.kind !== "fortify" && (
+        <p className="budget" aria-live="polite">
+          <b>{name(order.from)}</b>: {budget.troops} troops
+          {budget.incoming > 0 && ` + ${budget.incoming} arriving by your REINFORCE`}, 1 must stay
+          {budget.committed > 0 && `, ${budget.committed} already used by your other orders`}.{" "}
+          <b>{free} free</b>
+          {order.kind === "reinforce" &&
+            budget.incoming > 0 &&
+            " (arriving troops can attack, but not move on)"}
+          {order.kind === "reinforce" && max < free && `; the destination can take only ${max} more`}.
+        </p>
+      )}
       {hasCount && (
         <div className="stepper" role="group" aria-label="Troops">
           <button
@@ -618,7 +718,8 @@ function Preview({
             −
           </button>
           <span>
-            <b>{order.count}</b> troops <span className="muted">(max {max})</span>
+            <b>{order.count}</b> {order.count === 1 ? "troop" : "troops"} will leave{" "}
+            <span className="muted">(max {max})</span>
           </span>
           <button
             type="button"
@@ -657,6 +758,11 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
   return (
     <section className="card report">
       <h3>Turn {m.turn} results</h3>
+      {m.pendingEnd === "core" && m.core.holder !== null && (
+        <p className="report-win" role="status">
+          <Crown size={18} /> {m.seats[m.core.holder]?.name} held the CORE for 3 turns and wins the match!
+        </p>
+      )}
       <AnimatePresence>
         <ul className="report-list">
           {r.battles.map((b, i) => (
@@ -696,6 +802,17 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
           {r.battles.length === 0 && conquered.length === 0 && standoffs.length === 0 && (
             <li className="muted">A quiet turn: no battles.</li>
           )}
+          {m.core.holder !== null && m.pendingEnd !== "core" && (
+            <li>
+              <Crosshair size={14} /> {m.seats[m.core.holder]?.name} holds the CORE: Hold {m.core.hold}/3.
+            </li>
+          )}
+          {r.recovery.length > 0 && (
+            <li>
+              <Sprout size={14} /> Recovery growth (+3 on the Home Base):{" "}
+              {r.recovery.map((s) => m.seats[s]?.name).join(", ")}.
+            </li>
+          )}
           {mine.map((d, i) => (
             <li key={`d${i}`} className="warn">
               Your order {d.slot + 1} was dropped: {d.reason}
@@ -709,10 +826,24 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
 }
 
 function Roster({ seats, you, planning }: { seats: SeatView[]; you: number | null; planning: boolean }) {
-  const order = [...seats].sort((a, b) => b.territories - a.territories || b.troops - a.troops);
+  const order = [...seats].sort(
+    (a, b) =>
+      Number(a.status === "departed") - Number(b.status === "departed") ||
+      b.influence - a.influence ||
+      b.territories - a.territories ||
+      b.troops - a.troops,
+  );
   return (
     <section className="card roster-card">
       <h3>Players</h3>
+      <div className="roster-head muted tiny" aria-hidden="true">
+        <span />
+        <span />
+        <span>Land</span>
+        <span>Troops</span>
+        <span>Infl.</span>
+        <span />
+      </div>
       <ul className="roster-list">
         {order.map((s) => (
           <li key={s.seat} className={s.status === "departed" ? "is-gone" : ""}>
@@ -734,6 +865,9 @@ function Roster({ seats, you, planning }: { seats: SeatView[]; you: number | nul
             <span className="roster-stat" title="Total troops">
               {s.troops}
             </span>
+            <span className="roster-stat roster-inf" title="Influence">
+              {s.influence}
+            </span>
             <span
               className={`roster-lock${planning && s.locked ? " on" : ""}`}
               title={s.locked ? "Locked" : "Planning"}
@@ -743,6 +877,59 @@ function Roster({ seats, you, planning }: { seats: SeatView[]; you: number | nul
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** Public CORE tracker (SPEC §9): every player's progress to qualification, and the holder's Hold. */
+function CoreTracker({ m, board, you }: { m: MatchView; board: BoardState; you: number | null }) {
+  const holder = m.core.holder;
+  return (
+    <section className="card core-card">
+      <h3>
+        <Crosshair size={16} /> The CORE
+      </h3>
+      {holder !== null ? (
+        <p className="core-holder">
+          <b>{m.seats[holder]?.name}</b> holds it: <b>Hold {m.core.hold}/3</b>
+          <span className="hold-dots" aria-hidden="true">
+            {[0, 1, 2].map((i) => (
+              <i key={i} className={i < m.core.hold ? "on" : ""} />
+            ))}
+          </span>
+        </p>
+      ) : (
+        <p className="muted tiny">Unheld. Its guardian has 6 troops, so an assault needs at least 7.</p>
+      )}
+      <ul className="qual-list">
+        {m.seats
+          .filter((s) => s.status === "active")
+          .map((s) => {
+            const q = qualification(board, s.seat);
+            return (
+              <li key={s.seat} className={q.qualified ? "is-q" : ""}>
+                <span className="roster-name">
+                  {s.name}
+                  {s.seat === you && <span className="muted"> (you)</span>}
+                </span>
+                <span className={q.territories >= q.needed ? "ok" : ""}>
+                  {q.territories}/{q.needed}
+                </span>
+                <span
+                  className={q.routeConnected ? "ok" : ""}
+                  title="Unbroken route from Home Base to a Gate"
+                >
+                  {q.routeConnected ? "route ✓" : "no route"}
+                </span>
+                <span className="qual-flag">{q.qualified ? "Qualified" : ""}</span>
+              </li>
+            );
+          })}
+      </ul>
+      <p className="muted tiny">
+        Qualify with 9 territories and an unbroken chain from your Home Base to a Gate, then attack from that
+        Gate. Hold the CORE with the chain intact for 3 turns to win.
+      </p>
     </section>
   );
 }

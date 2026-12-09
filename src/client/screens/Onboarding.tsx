@@ -38,7 +38,7 @@ const SLIDES = [
   },
   {
     title: "The road to the CORE",
-    body: "Own 9 territories with an unbroken chain from your Home Base to a Gate, and you may attack the CORE from that Gate. Its guardian has 6 troops. After the last turn, the most territories wins, then the most troops.",
+    body: "Own 9 territories with an unbroken chain from your Home Base to a Gate, then attack the CORE from that Gate: its guardian has 6 troops. Hold it with your chain intact for 3 turns and you win. Otherwise, after the last turn, the most Influence wins: 1 per territory, 5 for the CORE.",
     art: "core",
   },
 ];
@@ -219,17 +219,30 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
         <h3>Growth</h3>
         <ul>
           <li>After each turn, territories below 3 troops gain 1. Home Bases gain 2, up to 6.</li>
+          <li>
+            <b>Recovery:</b> if you own 3 territories or fewer (Home Base included), your Home Base gains 3,
+            up to 8, instead.
+          </li>
           <li>The CORE's guardian goes back to 6 every turn while nobody holds it.</li>
         </ul>
       </section>
       <section>
         <h3>Winning</h3>
         <ul>
-          <li>Home Bases can never be attacked, so nobody is eliminated.</li>
-          <li>After the last turn, players are ranked by territories, then troops. Ties share the place.</li>
           <li>
-            If you disconnect you have 2 minutes to come back. If you leave, your land becomes neutral and
-            only your Home Base remains.
+            <b>CORE victory:</b> qualify (9 territories and an unbroken chain from your Home Base to a Gate),
+            take the CORE from your Gate, then keep it, your 9 territories and your chain for 3 turn ends in a
+            row. Hold 3/3 wins at once. If any condition breaks, Hold goes back to 0.
+          </li>
+          <li>
+            Otherwise, after the last turn, the most <b>Influence</b> wins: +1 per territory and +5 for
+            holding the CORE. Ties go to more territories, then more troops, then a shared win.
+          </li>
+          <li>Home Bases can never be attacked, so nobody is eliminated by play.</li>
+          <li>
+            <b>Leaving is a forfeit.</b> Your land becomes neutral, your Home Base is abandoned, you can't
+            rejoin and you rank last. If you lose connection you have 2 minutes to come back first. If only
+            one player is left, they win by forfeit.
           </li>
         </ul>
       </section>

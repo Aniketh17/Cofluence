@@ -35,6 +35,8 @@ export interface SeatStyle {
   deep: string;
   soft: string;
   emblem: EmblemId;
+  /** A departed player's colours: their abandoned Home Base is drawn washed out. */
+  faded?: boolean;
 }
 
 export type HighlightTone = "conquer" | "attack" | "fortify" | "reinforce" | "inspect";
@@ -93,6 +95,8 @@ export interface HexMapProps {
   arrows?: readonly MapArrow[];
   onTileTap?: (id: number) => void;
   onTileHover?: (id: number | null) => void;
+  /** Accessible name of a tile, for screen readers and keyboard users. */
+  tileLabel?: (id: number) => string;
 }
 
 // --- camera ----------------------------------------------------------------------------------
@@ -249,10 +253,41 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
     return territories[id]!.owner;
   };
 
+  // Keyboard: arrows pan, + and − zoom, 0 fits the board. Tab reaches the highlighted tiles.
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.target !== wrap.current) return;
+    const step = 60;
+    const pan: Record<string, [number, number]> = {
+      ArrowLeft: [step, 0],
+      ArrowRight: [-step, 0],
+      ArrowUp: [0, step],
+      ArrowDown: [0, -step],
+    };
+    if (pan[e.key]) {
+      const [dx, dy] = pan[e.key]!;
+      setCam((c) => (c ? { ...c, x: c.x + dx, y: c.y + dy } : c));
+    } else if (e.key === "+" || e.key === "=") zoomAt(size.w / 2, size.h / 2, 1.25);
+    else if (e.key === "-" || e.key === "_") zoomAt(size.w / 2, size.h / 2, 0.8);
+    else if (e.key === "0") fit();
+    else return;
+    e.preventDefault();
+  };
+
+  const label = (t: BoardTile): string => {
+    if (props.tileLabel) return props.tileLabel(t.id);
+    const ter = territories[t.id]!;
+    const owner = ter.owner === null ? "neutral" : (seats[ter.owner]?.name ?? "owned");
+    return `${t.kind} ${t.id}, ${owner}, ${ter.troops} troops`;
+  };
+
   return (
     <div
       ref={wrap}
       className="hexmap"
+      tabIndex={0}
+      role="group"
+      aria-label="Map. Arrow keys pan, plus and minus zoom, 0 fits the board. Tab moves through the highlighted territories."
+      onKeyDown={onKeyDown}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -260,7 +295,12 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
       onWheel={onWheel}
     >
       <div className="hexmap__water" aria-hidden="true" />
-      <svg className="hexmap__svg" width="100%" height="100%" role="img" aria-label="Territory map">
+      <svg
+        className="hexmap__svg"
+        width="100%"
+        height="100%"
+        aria-hidden={props.onTileTap ? undefined : true}
+      >
         <FacilityDefs />
         <MapDefs />
         {cam && (
@@ -306,6 +346,7 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
                 regionStyle={props.regions?.[t.id] != null ? (seats[props.regions[t.id]!] ?? null) : null}
                 hold={t.kind === "core" ? (props.coreHold ?? null) : null}
                 showId={!!props.showIds}
+                label={props.onTileTap ? label(t) : null}
                 onTap={tap}
                 onHover={props.onTileHover}
               />
@@ -519,6 +560,8 @@ interface TileProps {
   regionStyle: SeatStyle | null;
   hold: { seat: number; hold: number } | null;
   showId: boolean;
+  /** Set when the map is interactive: the tile is a keyboard-reachable button while highlighted. */
+  label: string | null;
   onTap: (id: number) => void;
   onHover?: (id: number | null) => void;
 }
@@ -541,6 +584,17 @@ const HexTile = memo(function HexTile(p: TileProps) {
       className={`tile tile--${tile.kind}${p.selected ? " is-selected" : ""}${p.lit ? " is-lit" : ""}`}
       transform={`translate(${cx.toFixed(1)} ${(cy + lift).toFixed(1)})`}
       onClick={() => p.onTap(tile.id)}
+      tabIndex={p.label !== null && (p.lit || p.selected) ? 0 : undefined}
+      role={p.label !== null ? "button" : undefined}
+      aria-label={p.label ?? undefined}
+      onKeyDown={(e) => {
+        // Enter on the already-selected tile is left to the page (it confirms the order).
+        if (e.key === "Enter" && p.selected) return;
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          p.onTap(tile.id);
+        }
+      }}
       onPointerEnter={() => p.onHover?.(tile.id)}
       onPointerLeave={() => p.onHover?.(null)}
     >
@@ -600,17 +654,20 @@ const HexTile = memo(function HexTile(p: TileProps) {
           ) : null,
         )}
 
-      {/* artwork */}
-      {tile.kind === "land" && <TerrainDetail terrain={tile.terrain} seed={seed} />}
-      {tile.kind === "land" && tile.facility && <Facility type={tile.facility} />}
-      {tile.kind === "home" && <HomeKeep color={seat?.color ?? "#b8c4d6"} />}
-      {tile.kind === "gate" && <GateArch />}
-      {isCore && <CoreSpire />}
+      {/* artwork: purely decorative, and it never takes a tap meant for the tile behind it */}
+      <g pointerEvents="none">
+        {tile.kind === "land" && <TerrainDetail terrain={tile.terrain} seed={seed} />}
+        {tile.kind === "land" && tile.facility && <Facility type={tile.facility} />}
+        {tile.kind === "home" && <HomeKeep color={seat?.color ?? "#b8c4d6"} />}
+        {tile.kind === "gate" && <GateArch />}
+        {isCore && <CoreSpire />}
 
-      {/* banner of the owner (not on the Home Base, whose keep flies its own) */}
-      {seat && tile.kind !== "home" && !isCore && <Banner seat={seat} />}
+        {/* banner of the owner (not on the Home Base, whose keep flies its own) */}
+        {seat && tile.kind !== "home" && !isCore && <Banner seat={seat} />}
 
-      {p.fortified && <Shield size={size} />}
+        {p.fortified && <Shield size={size} />}
+        {seat?.faded && <polygon points={pts(top)} fill="#eef3f9" opacity={0.6} />}
+      </g>
 
       {/* washes and highlights */}
       {p.dim && <polygon points={pts(top)} fill="#f3f8ff" opacity={0.62} />}
@@ -638,16 +695,18 @@ const HexTile = memo(function HexTile(p: TileProps) {
       {p.selected && <polygon points={pts(top)} fill="none" stroke="#ffffff" strokeWidth={3.4} />}
 
       {/* troops: always readable, front-right of the tile */}
-      {(territory.troops > 0 || isCore) && (
-        <TroopBadge
-          x={size * 0.5}
-          y={size * SQUASH * 0.5}
-          troops={territory.troops}
-          seat={seat}
-          neutralCore={isCore && territory.owner === null}
-        />
-      )}
-      {p.hold && p.hold.hold > 0 && <HoldRing size={size} hold={p.hold.hold} />}
+      <g pointerEvents="none">
+        {(territory.troops > 0 || isCore) && (
+          <TroopBadge
+            x={size * 0.5}
+            y={size * SQUASH * 0.5}
+            troops={territory.troops}
+            seat={seat}
+            neutralCore={isCore && territory.owner === null}
+          />
+        )}
+        {p.hold && p.hold.hold > 0 && <HoldRing size={size} hold={p.hold.hold} />}
+      </g>
       {p.showId && (
         <text x={-size * 0.5} y={size * SQUASH * 0.55} className="tile-id">
           {tile.id}

@@ -7,7 +7,7 @@
  *   3. all REINFORCE moves happen at once
  *   4. all ATTACK and CONQUER forces leave their sources at once
  *   5. battles and CONQUER standoffs, each territory independently
- *   6. growth; an unheld CORE's guardian resets
+ *   6. growth (with H-17 recovery growth on small players' Home Bases); an unheld CORE's guardian resets
  *
  * Nothing here depends on seat number, slot timing or who locked first: every collection is keyed
  * and iterated by territory id, and every tie has a rule-based answer.
@@ -20,6 +20,10 @@ export const GROWTH_CAP = 3;
 export const HOME_GROWTH = 2;
 export const HOME_CAP = 6;
 export const CORE_GUARDIAN = 6;
+/** H-17 recovery: at or below this many territories (Home Base included, CORE not), the Home Base grows faster. */
+export const RECOVERY_THRESHOLD = 3;
+export const RECOVERY_GROWTH = 3;
+export const RECOVERY_CAP = 8;
 
 export interface JointStrike {
   proposer: number;
@@ -87,6 +91,8 @@ export interface TurnReport {
   conquests: ConquerReport[];
   /** Troops gained per territory at growth (only non-zero entries). */
   growth: { id: number; gain: number }[];
+  /** Seats whose Home Base got recovery growth this turn (H-17). */
+  recovery: number[];
 }
 
 export interface TurnResult {
@@ -128,6 +134,7 @@ export function resolveTurn(input: TurnInput): TurnResult {
     battles: [],
     conquests: [],
     growth: [],
+    recovery: [],
   };
 
   // 1. validate
@@ -245,7 +252,11 @@ export function resolveTurn(input: TurnInput): TurnResult {
     }
   }
 
-  // 6. growth
+  // 6. growth. Recovery eligibility is counted now: after battles and conquests, before growth.
+  const counts = new Map<number, number>();
+  owner.forEach((o, id) => {
+    if (o !== null && id !== layout.coreId) counts.set(o, (counts.get(o) ?? 0) + 1);
+  });
   for (const t of layout.tiles) {
     const o = owner[t.id]!;
     if (t.id === layout.coreId && o === null) {
@@ -254,9 +265,12 @@ export function resolveTurn(input: TurnInput): TurnResult {
     }
     if (o === null || !input.active[o]) continue;
     const before = troops[t.id]!;
-    if (t.kind === "home")
-      troops[t.id] = before < HOME_CAP ? Math.min(HOME_CAP, before + HOME_GROWTH) : before;
-    else if (before < GROWTH_CAP) troops[t.id] = before + 1;
+    if (t.kind === "home") {
+      const recovering = (counts.get(o) ?? 0) <= RECOVERY_THRESHOLD;
+      const [gain, cap] = recovering ? [RECOVERY_GROWTH, RECOVERY_CAP] : [HOME_GROWTH, HOME_CAP];
+      troops[t.id] = before < cap ? Math.min(cap, before + gain) : before;
+      if (recovering) report.recovery.push(o);
+    } else if (before < GROWTH_CAP) troops[t.id] = before + 1;
     if (troops[t.id] !== before) report.growth.push({ id: t.id, gain: troops[t.id]! - before });
   }
 

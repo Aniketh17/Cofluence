@@ -6,18 +6,30 @@
  *        ▲                                                                   │
  *        └──────────────────────── next turn ◀──────────────────────────────┘ … ▶ ended
  *
- * Phase 4 adds the CORE hold and victory, PACTs, missions and events on top of this flow.
+ * The CORE campaign (SPEC §9) runs at the end of every resolution: Hold 3/3 wins. A match also
+ * ends when only one active player remains (forfeit, H-13) or at the turn limit (Influence, §14).
+ * PACTs, missions and events (Phase 5) plug into this flow later.
  */
 import { getLayout, type BoardLayout } from "../hex/layout.ts";
 import { checkOrders, emptySlots, ORDER_SLOTS, type Order, type OrderSlots } from "./orders.ts";
 import { CORE_GUARDIAN, resolveTurn, type JointStrike, type TurnReport } from "./resolve.ts";
-import type { BoardState, Territory } from "./targets.ts";
+import { connectedGates, territoryCount, type BoardState, type Territory } from "./targets.ts";
+
+export const CORE_HOLD_TO_WIN = 3;
+export const CORE_INFLUENCE = 5;
 
 export const START_TROOPS = 4;
 export const PLANNING_MS = 30_000; // LOCKED: shared 30-second planning window
 export const RESOLUTION_MS = 9_000; // IMPL: time to play the reveal animation and read the report
 
 export type GamePhase = "planning" | "resolution" | "ended";
+export type EndReason = "turns" | "core" | "forfeit" | "players";
+
+/** The CORE's holder and Hold progress (SPEC §9). Hold counts completed turns after the capture. */
+export interface CoreState {
+  holder: number | null;
+  hold: number;
+}
 
 export interface GameState {
   players: number;
@@ -36,7 +48,12 @@ export interface GameState {
   lastReport: TurnReport | null;
   /** Board at the start of the most recently resolved turn, so clients can animate from it. */
   lastBoard: Territory[] | null;
-  endReason: "turns" | "players" | null;
+  core: CoreState;
+  /** Set when a turn's resolution decides the match; the match ends when that report has been shown. */
+  pendingEnd: EndReason | null;
+  endReason: EndReason | null;
+  /** Seats that won: the CORE holder, the last active player, or everyone sharing first place. */
+  winners: number[];
 }
 
 export type Result = { ok: true } | { ok: false; error: string };
@@ -63,7 +80,10 @@ export function createGame(players: number, totalTurns: number, now: number, tim
     departed: Array.from({ length: players }, () => false),
     lastReport: null,
     lastBoard: null,
+    core: { holder: null, hold: 0 },
+    pendingEnd: null,
     endReason: null,
+    winners: [],
   };
 }
 
@@ -127,17 +147,36 @@ export function resolveNow(g: GameState, now: number, jointStrikes?: JointStrike
   g.lastReport = result.report;
   g.orders = Array.from({ length: g.players }, emptySlots);
   g.locked = g.locked.map(() => false);
+  updateCore(g);
+  if (g.core.hold >= CORE_HOLD_TO_WIN) g.pendingEnd = "core";
   g.phase = "resolution";
   g.phaseStartedAt = now;
   g.phaseEndsAt = now + Math.round(RESOLUTION_MS * g.timeScale);
 }
+
+/**
+ * End-of-turn CORE check (SPEC §9, I-18). The capture turn ends at Hold 0. Each later turn adds 1
+ * while the holder keeps the CORE, 9+ territories and a Home Base → Gate chain; otherwise Hold is 0.
+ */
+export function updateCore(g: GameState): void {
+  const board = boardOf(g);
+  const holder = g.territories[board.layout.coreId]!.owner;
+  if (holder === null) g.core = { holder: null, hold: 0 };
+  else if (holder !== g.core.holder) g.core = { holder, hold: 0 };
+  else g.core = { holder, hold: holdsChain(board, holder) ? g.core.hold + 1 : 0 };
+}
+
+/** The holder's Hold conditions besides owning the CORE: 9+ territories and a connected Gate. */
+export const holdsChain = (board: BoardState, seat: number): boolean =>
+  territoryCount(board, seat) >= 9 && connectedGates(board, seat).length > 0;
 
 /** Applies every transition that is due. Idempotent: safe to call on every alarm and message. */
 export function advance(g: GameState, now: number): void {
   for (let guard = 0; guard < 4; guard++) {
     if (g.phase === "planning" && now >= g.phaseEndsAt) resolveNow(g, now);
     else if (g.phase === "resolution" && now >= g.phaseEndsAt) {
-      if (g.turn >= g.totalTurns) end(g, now, "turns");
+      if (g.pendingEnd) end(g, now, g.pendingEnd);
+      else if (g.turn >= g.totalTurns) end(g, now, "turns");
       else {
         g.turn += 1;
         g.phase = "planning";
@@ -148,7 +187,18 @@ export function advance(g: GameState, now: number): void {
   }
 }
 
-function end(g: GameState, now: number, reason: GameState["endReason"]) {
+function end(g: GameState, now: number, reason: EndReason) {
+  g.pendingEnd = null;
+  g.winners =
+    reason === "core"
+      ? [g.core.holder!]
+      : reason === "forfeit"
+        ? [g.departed.indexOf(false)]
+        : reason === "turns"
+          ? standings(g)
+              .filter((r) => r.rank === 1 && !r.departed)
+              .map((r) => r.seat)
+          : [];
   g.phase = "ended";
   g.phaseStartedAt = now;
   g.phaseEndsAt = now;
@@ -157,10 +207,11 @@ function end(g: GameState, now: number, reason: GameState["endReason"]) {
 }
 
 /**
- * A player leaves the match for good (Leave button, or the reconnection grace ran out).
- * IMPL (OPEN-4): their territory except the Home Base turns neutral and empty; a CORE they held
- * returns to its guardian. Their Home Base stays theirs and inert. The match ends if fewer than
- * two players remain.
+ * A player leaves the match for good: the Leave button (after a confirmation), or the reconnection
+ * grace ran out. This is a forfeit (H-13), never something play can do to a player.
+ * Their ordinary territory turns neutral and empty; a CORE they held returns to its guardian.
+ * Their Home Base becomes an abandoned landmark: it stays on the map but no longer grows, takes
+ * orders or counts for anything. One remaining active player wins by forfeit.
  */
 export function depart(g: GameState, seat: number, now: number): void {
   if (seat < 0 || seat >= g.players || g.departed[seat] || g.phase === "ended") return;
@@ -173,41 +224,75 @@ export function depart(g: GameState, seat: number, now: number): void {
     g.territories[id] =
       id === layout.coreId ? { owner: null, troops: CORE_GUARDIAN } : { owner: null, troops: 0 };
   });
-  if (g.departed.filter((d) => !d).length < 2) end(g, now, "players");
+  if (g.core.holder === seat) g.core = { holder: null, hold: 0 };
+  if (g.pendingEnd === "core" && g.core.hold < CORE_HOLD_TO_WIN) g.pendingEnd = null;
+  const active = g.departed.filter((d) => !d).length;
+  if (active === 1) end(g, now, "forfeit");
+  else if (active === 0) end(g, now, "players");
 }
 
 export interface Standing {
   seat: number;
+  /** Territories owned, CORE excluded; 0 for a departed player (abandoned Home Base counts for nothing). */
   territories: number;
   troops: number;
   holdsCore: boolean;
+  /** SPEC §14: +1 per territory, +5 for the CORE (mission and PACT terms arrive in Phase 5). */
+  influence: number;
   departed: boolean;
+  winner: boolean;
   rank: number;
 }
 
+/** Territory, troop and CORE totals for one seat. A departed seat has none. */
+export function seatTotals(
+  g: GameState,
+  seat: number,
+): { territories: number; troops: number; holdsCore: boolean } {
+  if (g.departed[seat]) return { territories: 0, troops: 0, holdsCore: false };
+  const board = boardOf(g);
+  return {
+    territories: territoryCount(board, seat),
+    troops: g.territories.reduce((s, t) => s + (t.owner === seat ? t.troops : 0), 0),
+    holdsCore: g.territories[board.layout.coreId]!.owner === seat,
+  };
+}
+
 /**
- * Provisional standings: territories (CORE excluded), then total troops (SPEC §14 tie-breaks).
- * Phase 4 replaces the ranking key with Influence and adds the CORE victory.
+ * Standings (SPEC §14, I-20): a CORE or forfeit winner ranks first alone; everyone else by
+ * Influence, then territories, then troops; exact equals share a rank; departed players rank last.
  */
 export function standings(g: GameState): Standing[] {
-  const layout = layoutOf(g);
-  const rows: Standing[] = [...Array(g.players).keys()].map((seat) => ({
-    seat,
-    territories: g.territories.filter((t, id) => t.owner === seat && id !== layout.coreId).length,
-    troops: g.territories.reduce((s, t) => s + (t.owner === seat ? t.troops : 0), 0),
-    holdsCore: g.territories[layout.coreId]!.owner === seat,
-    departed: g.departed[seat]!,
-    rank: 0,
-  }));
-  const key = (r: Standing) => [r.departed ? 1 : 0, -r.territories, -r.troops];
+  const decided =
+    g.endReason === "core" || g.endReason === "forfeit" ? new Set(g.winners) : new Set<number>();
+  const rows: Standing[] = [...Array(g.players).keys()].map((seat) => {
+    const t = seatTotals(g, seat);
+    return {
+      seat,
+      ...t,
+      influence: t.territories + (t.holdsCore ? CORE_INFLUENCE : 0),
+      departed: g.departed[seat]!,
+      winner: false,
+      rank: 0,
+    };
+  });
+  const key = (r: Standing) => [
+    r.departed ? 1 : 0,
+    decided.has(r.seat) ? 0 : 1,
+    -r.influence,
+    -r.territories,
+    -r.troops,
+  ];
   const sorted = [...rows].sort((a, b) => {
     const ka = key(a);
     const kb = key(b);
-    return ka[0]! - kb[0]! || ka[1]! - kb[1]! || ka[2]! - kb[2]!;
+    for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i]! - kb[i]!;
+    return a.seat - b.seat;
   });
   sorted.forEach((r, i) => {
     const prev = sorted[i - 1];
     r.rank = prev && key(prev).every((v, j) => v === key(r)[j]) ? prev.rank : i + 1;
   });
+  for (const r of rows) r.winner = g.phase === "ended" && g.winners.includes(r.seat);
   return rows;
 }

@@ -136,3 +136,16 @@
     animation: none;
   }
 }
+/* keyboard focus */
+.hexmap:focus-visible {
+  outline: 3px solid #0f6bb3;
+  outline-offset: -3px;
+}
+.hexmap .tile:focus {
+  outline: none;
+}
+.hexmap .tile:focus-visible .lit-ring {
+  stroke: #0f2147;
+  stroke-width: 5px;
+  animation: none;
+}

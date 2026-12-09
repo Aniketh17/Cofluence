@@ -300,10 +300,12 @@
   flex-direction: column;
   gap: 6px;
 }
-.roster-list li {
-  display: flex;
+.roster-list li,
+.roster-head {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) 44px 38px 38px 22px;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   font-size: 0.9rem;
 }
 .roster-list li.is-gone {
@@ -356,4 +358,92 @@
     height: 64dvh;
     min-height: 340px;
   }
+}
+
+/* troop budget and refusals (H-14) */
+.budget {
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #fff;
+  border: 1px solid var(--sky-200);
+  font-size: 0.84rem;
+}
+.play-hint__why {
+  display: block;
+  margin-top: 4px;
+  color: #b42318;
+  font-weight: 700;
+}
+
+/* public CORE tracker */
+.core-holder {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+.hold-dots {
+  display: inline-flex;
+  gap: 4px;
+}
+.hold-dots i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--sky-100);
+  border: 2px solid var(--sun);
+}
+.hold-dots i.on {
+  background: var(--sun);
+}
+.qual-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+.qual-list li {
+  display: grid;
+  grid-template-columns: 1fr 44px 70px 70px;
+  gap: 6px;
+  align-items: center;
+  color: var(--ink-500);
+}
+.qual-list .ok {
+  color: #16a34a;
+  font-weight: 700;
+}
+.qual-list .qual-flag {
+  color: var(--sun-deep);
+  font-weight: 800;
+  text-align: right;
+}
+.report-win {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: linear-gradient(180deg, #fff4dc, #ffe3a8);
+  color: #8a4b00;
+  font-weight: 800;
+}
+
+/* roster columns */
+.roster-head {
+  font-size: 0.7rem;
+  margin-bottom: 2px;
+}
+.roster-head span {
+  text-align: right;
+}
+.roster-inf {
+  color: var(--sun-deep);
 }

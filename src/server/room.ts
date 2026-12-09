@@ -55,7 +55,7 @@ interface Member {
 }
 
 interface RoomState {
-  v: 2;
+  v: 3;
   code: string;
   createdAt: number;
   lastActivity: number;
@@ -114,7 +114,7 @@ export class RoomObject extends DurableObject<Env> {
     const row = this.ctx.storage.sql.exec<{ v: string }>("SELECT v FROM kv WHERE k = 'room'").toArray()[0];
     const parsed = row ? (JSON.parse(row.v) as RoomState) : null;
     // A room stored by the old nine-node build can't be resumed by this one.
-    this.state = parsed && parsed.v === 2 ? parsed : null;
+    this.state = parsed && parsed.v === 3 ? parsed : null;
   }
   private save() {
     if (!this.state) return;
@@ -130,7 +130,7 @@ export class RoomObject extends DurableObject<Env> {
     if (this.state) return false;
     const now = Date.now();
     this.state = {
-      v: 2,
+      v: 3,
       code,
       createdAt: now,
       lastActivity: now,
@@ -258,7 +258,7 @@ export class RoomObject extends DurableObject<Env> {
     if (!m || m.departed) return;
     if (this.socketsFor(m.id, ws).length > 0) return;
     // APPROVED: two-minute reconnection grace; the seat stays reserved meanwhile.
-    m.graceUntil = Date.now() + GRACE_MS;
+    m.graceUntil = Date.now() + Math.round(GRACE_MS * s.timeScale); // TIME_SCALE is 1 in production
     this.resolveIfAllLocked(Date.now());
     this.save();
     this.broadcast();
@@ -672,10 +672,13 @@ export class RoomObject extends DurableObject<Env> {
           graceUntil: connected.has(id) ? null : mem.graceUntil,
           territories: rows[seat]!.territories,
           troops: rows[seat]!.troops,
+          influence: rows[seat]!.influence,
         };
       }),
       lastReport: g.lastReport,
       lastBoard: g.lastBoard,
+      core: g.core,
+      pendingEnd: g.pendingEnd,
       // PRIVATE: only the viewer's own orders, never anyone else's.
       me: mySeat >= 0 ? { seat: mySeat, orders: g.orders[mySeat]!, locked: g.locked[mySeat]! } : null,
     };
@@ -690,6 +693,7 @@ export class RoomObject extends DurableObject<Env> {
       totalTurns: g.totalTurns,
       endReason: g.endReason ?? "turns",
       board: g.territories,
+      core: g.core,
       standings: standings(g).map((r) => {
         const mem = s.members.find((x) => x.id === m.seatIds[r.seat])!;
         return { ...r, id: mem.id, name: mem.name, color: mem.color, emblem: mem.emblem };

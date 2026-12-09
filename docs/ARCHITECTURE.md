@@ -14,7 +14,7 @@ Everything runs on Cloudflare Workers Free: a single Worker that serves the stat
 
 ## Layers
 
-- **`src/domain/`** is the rules engine. It is pure and deterministic: the same board and orders always give the same result, whatever order players placed or locked them in (`src/domain/conquest/`). The only randomness, the seat shuffle at match start, happens in the server before the engine runs. `advance()` is idempotent, which makes duplicate or late Durable Object alarms harmless. The engine has no I/O, so the tests and the server run the same code.
+- **`src/domain/`** is the rules engine. It is pure and deterministic: the same board and orders always give the same result, whatever order players placed or locked them in (`src/domain/conquest/`). The only randomness, the seat shuffle at match start, happens in the server before the engine runs. The CORE campaign lives in `game.ts` (`updateCore`, `holdsChain`, `standings`): Hold is counted at each turn end and a CORE win ends the match after that turn's report. `orders.ts` exports `sourceBudget`, the same per-source troop budget the server enforces, which the client shows in the order preview. `advance()` is idempotent, which makes duplicate or late Durable Object alarms harmless. The engine has no I/O, so the tests and the server run the same code.
 - **`src/shared/`** holds the versioned wire protocol (`v: 2`). `parseClientMessage` validates every field of every incoming message, and anything malformed is dropped. `view.ts` defines the per-player view types.
 - **`src/server/`**
   - `RoomObject` keeps the whole room state as one JSON row in SQLite. It uses the hibernation WebSocket API (`acceptWebSocket`, and an auto-response to `ping` so heartbeats don't wake it) and a single alarm set to the earliest pending deadline: phase end, grace expiry, rematch end or idle expiry.
@@ -37,4 +37,4 @@ The server owns the clock. Each phase has a deadline. Clients sync an offset fro
 
 ## Reconnection
 
-If a socket drops, the seat is held for 2 minutes (`GRACE_MS`) and the player is shown as disconnected. If they reconnect with their stored token, the same seat is restored with full state. After the grace period, the player departs, using the same rules as Leave.
+If a socket drops, the seat is held for 2 minutes (`GRACE_MS`) and the player is shown as disconnected. If they reconnect with their stored token, the same seat is restored with full state. After the grace period, the player departs, using the same rules as Leave: it is a forfeit (SPEC §13.1). Their land turns neutral, their Home Base becomes an abandoned landmark, they rank last and cannot rejoin that match; if one active player is left, that player wins by forfeit. The grace period, like every timer, is multiplied by `TIME_SCALE` (1 in production, 0.08 on the e2e server).

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { motion } from "motion/react";
-import { Crown, Flag, Home as HomeIcon, RefreshCw } from "lucide-react";
+import { Crown, Home as HomeIcon, RefreshCw } from "lucide-react";
 import { COLORS } from "../../domain/constants.ts";
 import { getLayout } from "../../domain/hex/layout.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
@@ -13,8 +13,10 @@ import { useRemaining } from "../lib/clock.ts";
 import { sfx } from "../lib/sfx.ts";
 
 const END_TEXT: Record<MatchResults["endReason"], string> = {
-  turns: "All turns played",
-  players: "Ended early: fewer than two players remained",
+  core: "CORE victory: held for 3 turns",
+  turns: "All turns played: highest Influence wins",
+  forfeit: "Won by forfeit: every other player left",
+  players: "Ended: every player left",
 };
 
 export function Results({
@@ -54,9 +56,11 @@ export function Results({
   }
 
   const ranked = [...r.standings].sort((a, b) => a.rank - b.rank || a.seat - b.seat);
-  const winners = ranked.filter((p) => p.rank === 1 && !p.departed);
+  const winners = ranked.filter((p) => p.winner);
   const iWon = winners.some((w) => w.id === view.you);
-  const seats = [...r.standings].sort((a, b) => a.seat - b.seat).map(seatStyle);
+  const seats = [...r.standings]
+    .sort((a, b) => a.seat - b.seat)
+    .map((p) => ({ ...seatStyle(p), faded: p.departed }));
   const mySeat = r.standings.find((p) => p.id === view.you)?.seat ?? null;
 
   return (
@@ -93,7 +97,8 @@ export function Results({
               : `${winners.map((w) => w.name).join(" & ")} ${winners.length > 1 ? "share first place" : "wins"}!`}
         </h1>
         <p className="muted">
-          {r.turnsPlayed} of {r.totalTurns} turns · {r.players} players · ranked by territories, then troops
+          {r.turnsPlayed} of {r.totalTurns} turns · {r.players} players · Influence: +1 per territory, +5 for
+          the CORE
         </p>
       </motion.section>
 
@@ -104,7 +109,7 @@ export function Results({
             {ranked.map((p, i) => (
               <motion.li
                 key={p.id}
-                className={`${p.rank === 1 && !p.departed ? "is-winner" : ""}${p.id === view.you ? " is-you" : ""}${p.departed ? " is-out" : ""}`}
+                className={`${p.winner ? "is-winner" : ""}${p.id === view.you ? " is-you" : ""}${p.departed ? " is-out" : ""}`}
                 initial={{ opacity: 0, x: -20 }}
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: 0.5 + i * 0.08 }}
@@ -117,13 +122,13 @@ export function Results({
                     {p.id === view.you && <span className="muted"> (you)</span>}
                   </strong>
                   <span className="rank-break">
-                    {p.troops} troops
+                    {p.territories} territories · {p.troops} troops
                     {p.holdsCore && <b className="gold"> · holds the CORE</b>}
-                    {p.departed && <span className="muted"> · left the match</span>}
+                    {p.departed && <span className="muted"> · forfeited</span>}
                   </span>
                 </div>
-                <span className="rank-score" style={{ color: COLORS[p.color].deep }} title="Territories">
-                  <Flag size={16} /> <AnimatedNumber value={p.territories} />
+                <span className="rank-score" style={{ color: COLORS[p.color].deep }} title="Influence">
+                  <AnimatedNumber value={p.influence} />
                 </span>
               </motion.li>
             ))}
@@ -132,7 +137,13 @@ export function Results({
 
         <section className="panel panel-pad results-board">
           <h2>Final board</h2>
-          <HexMap layout={layout} territories={r.board} seats={seats} focusSeat={mySeat} />
+          <HexMap
+            layout={layout}
+            territories={r.board}
+            seats={seats}
+            focusSeat={mySeat}
+            coreHold={r.core.holder !== null ? { seat: r.core.holder, hold: r.core.hold } : null}
+          />
         </section>
 
         <section className="panel panel-pad results-rematch">
