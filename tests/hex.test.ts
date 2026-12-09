@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { DIRECTIONS, disc, hexDistance, hexKey, ring, SYMMETRIES } from "../src/domain/hex/coords.ts";
-import { getLayout, MAX_PLAYERS, MIN_PLAYERS, isSupportedPlayerCount } from "../src/domain/hex/layout.ts";
+import {
+  getLayout,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  isSupportedPlayerCount,
+  ORIENTATIONS,
+  orientLayout,
+} from "../src/domain/hex/layout.ts";
 import { measure, walkDistances } from "../src/domain/hex/fairness.ts";
 import {
   CORE_OPENS_TURN,
@@ -189,5 +196,43 @@ describe("valid targets", () => {
     for (const id of reach) expect(fromHome[id]!).toBeLessThanOrEqual(3);
     expect(reach.some((id) => fromHome[id] === 3)).toBe(true);
     expect(reach.some((id) => fromHome[id] === 4)).toBe(false);
+  });
+});
+
+describe("map orientation (H-22, presentation only)", () => {
+  it("every one of the 12 orientations keeps ids, kinds, seats, adjacency and hex neighbours", () => {
+    expect(ORIENTATIONS).toBe(12);
+    for (let n = MIN_PLAYERS; n <= MAX_PLAYERS; n++) {
+      const base = getLayout(n);
+      const keys = new Set<string>();
+      for (let o = 0; o < ORIENTATIONS; o++) {
+        const L = orientLayout(base, o);
+        expect(L.adjacency).toBe(base.adjacency);
+        expect(L.homes).toBe(base.homes);
+        expect(L.gates).toBe(base.gates);
+        expect(L.coreId).toBe(base.coreId);
+        const at = new Map(L.tiles.map((t) => [hexKey(t.hex), t.id]));
+        L.tiles.forEach((t, i) => {
+          const b = base.tiles[i]!;
+          expect([t.id, t.kind, t.seat, t.terrain]).toEqual([b.id, b.kind, b.seat, b.terrain]);
+          // the drawn neighbours of every tile are exactly its neighbours on the original board
+          const drawn = DIRECTIONS.map((d) => at.get(hexKey({ q: t.hex.q + d.q, r: t.hex.r + d.r })))
+            .filter((x) => x !== undefined)
+            .sort();
+          const orig = new Map(base.tiles.map((x) => [hexKey(x.hex), x.id]));
+          const was = DIRECTIONS.map((d) => orig.get(hexKey({ q: b.hex.q + d.q, r: b.hex.r + d.r })))
+            .filter((x) => x !== undefined)
+            .sort();
+          expect(drawn).toEqual(was);
+        });
+        keys.add(L.tiles.map((t) => hexKey(t.hex)).join(";"));
+      }
+      expect(keys.size).toBe(12); // each orientation really draws the map differently
+    }
+  });
+
+  it("an unknown orientation falls back to the original drawing", () => {
+    const base = getLayout(3);
+    for (const o of [-1, 12, 2.5, NaN]) expect(orientLayout(base, o)).toBe(base);
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { motion } from "motion/react";
 import { Crown, Home as HomeIcon, RefreshCw } from "lucide-react";
 import { COLORS } from "../../domain/constants.ts";
-import { getLayout } from "../../domain/hex/layout.ts";
+import { getLayout, orientLayout } from "../../domain/hex/layout.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import type { MatchResults, RoomView } from "../../shared/view.ts";
 import { HexMap } from "../map/HexMap.tsx";
@@ -40,7 +40,7 @@ export function Results({
     }
   }, [r]);
 
-  const layout = useMemo(() => (r ? getLayout(r.players) : null), [r]);
+  const layout = useMemo(() => (r ? orientLayout(getLayout(r.players), r.orientation) : null), [r]);
 
   if (!r || !layout) {
     return (

@@ -423,6 +423,20 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
     "every match view carries the public CORE tracker",
   );
   ok(res && res.board.length === layout.tiles.length, "results include the final board");
+  {
+    // H-22: one random orientation per match, the same in every view and in the results
+    const seen = new Set<number>();
+    for (const c of clients)
+      for (const r of c.raw) {
+        const m = /"orientation":(-?\d+(?:\.\d+)?)/.exec(r);
+        if (m) seen.add(Number(m[1]));
+      }
+    const [o] = [...seen];
+    ok(
+      seen.size === 1 && Number.isInteger(o) && o! >= 0 && o! < 12 && res?.orientation === o,
+      "every player sees the map in the same orientation (one of 12), kept in the results",
+    );
+  }
   if (opts.depart)
     ok(
       res && res.standings.find((s) => s.id === seats[n - 1]!.playerId)?.departed,

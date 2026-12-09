@@ -25,6 +25,8 @@ import {
 } from "../src/domain/conquest/missions.ts";
 import { markedTraitors, truceInForce } from "../src/domain/conquest/pacts.ts";
 import type { Order } from "../src/domain/conquest/orders.ts";
+import { walkDistances } from "../src/domain/hex/fairness.ts";
+import { routeOf } from "../src/client/tutorial/lessons.ts";
 
 const T0 = 7_000_000;
 const COUNTS = [2, 3, 4, 5, 6] as const;
@@ -199,6 +201,107 @@ describe("secret missions (§11)", () => {
     expect(g.missions[1]!.stats.heartland).toBeGreaterThanOrEqual(8);
     expect(g.missions[1]!.completedTurn).toBe(1);
   });
+
+  // SPEC §11: every mission must be completable at every player count (Diplomat: 3+ players, I-08).
+  // The scripted simulation rarely trades land in 2-player games, so this proves it by construction.
+  for (const n of COUNTS)
+    it(`${n}P: every mission can be completed, and is rewarded once`, () => {
+      for (const id of MISSION_IDS) {
+        if (n === 2 && id === "diplomat") continue;
+        const g = createGame(n, 20, T0);
+        const L = getLayout(n);
+        assign(g, 0, id);
+        const { target, a, b } = strikeSpot(g);
+        const home = L.homes[0]!;
+        const atk = (from: number, to: number, count: number): Order => ({ kind: "attack", from, to, count });
+        switch (id) {
+          case "pathfinder": {
+            const land = L.tiles.filter((t) => t.kind === "land" && g.territories[t.id]!.owner === null);
+            const d = walkDistances(L, home);
+            land.sort((x, y) => d[x.id]! - d[y.id]!);
+            // five CONQUERs, one per turn, each from a stocked neighbour
+            const picks = land.slice(0, 5).map((t) => t.id);
+            for (const t of picks) {
+              const src = L.adjacency[t]!.find(
+                (x) =>
+                  g.territories[x]!.owner === 0 ||
+                  (!picks.includes(x) && L.tiles[x]!.kind === "land" && g.territories[x]!.owner === null),
+              )!;
+              put(g, src, 0, 3);
+              play(g, { 0: [{ kind: "conquer", from: src, to: t }] });
+            }
+            break;
+          }
+          case "heartland": {
+            const group = [home];
+            for (let i = 0; group.length < 8; i++)
+              for (const x of L.adjacency[group[i]!]!)
+                if (group.length < 8 && !group.includes(x) && L.tiles[x]!.kind === "land") group.push(x);
+            for (const x of group.slice(1)) put(g, x, 0, 1);
+            play(g, {});
+            break;
+          }
+          case "vanguard": {
+            const path = routeOf(L, 0);
+            for (const x of path.slice(1)) put(g, x, 0, 2);
+            const d = walkDistances(L, home);
+            const extra = L.tiles
+              .filter((t) => t.kind === "land" && g.territories[t.id]!.owner === null)
+              .sort((x, y) => d[x.id]! - d[y.id]!);
+            for (const t of extra.slice(0, 9 - path.length)) put(g, t.id, 0, 2);
+            play(g, {});
+            break;
+          }
+          case "raider":
+            put(g, a, 0, 8);
+            put(g, target, 1, 2);
+            play(g, { 0: [atk(a, target, 5)] });
+            put(g, target, 0, 8);
+            put(g, b, 1, 2);
+            play(g, { 0: [atk(target, b, 5)] });
+            break;
+          case "breaker":
+            put(g, a, 0, 8);
+            put(g, target, 1, 2);
+            put(g, b, 1, 3);
+            play(g, { 0: [atk(a, target, 5)], 1: [{ kind: "fortify", at: target }] });
+            break;
+          case "bulwark":
+            for (let k = 0; k < 2; k++) {
+              put(g, target, 0, 4);
+              put(g, a, 1, 4);
+              play(g, { 1: [atk(a, target, 2)] });
+            }
+            break;
+          case "avenger":
+            put(g, target, 0, 2);
+            put(g, a, 1, 8);
+            play(g, { 1: [atk(a, target, 5)] });
+            expect(g.territories[target]!.owner).toBe(1);
+            put(g, b, 0, 8);
+            put(g, target, 1, 2);
+            play(g, { 0: [atk(b, target, 5)] });
+            break;
+          case "diplomat":
+            for (const turnGap of [0, 1]) {
+              if (turnGap) play(g, {}); // the same pair can't strike two turns in a row
+              put(g, target, 2, 6);
+              put(g, a, 0, 6);
+              put(g, b, 1, 6);
+              expect(proposePact(g, 0, "joint", 1, target)).toEqual({ ok: true });
+              expect(answerPact(g, 1, g.pacts.proposals.at(-1)!.id, true)).toEqual({ ok: true });
+              play(g, { 0: [atk(a, target, 4)], 1: [atk(b, target, 4)] });
+            }
+            break;
+        }
+        const m = g.missions[0]!;
+        expect(m.completedTurn, `${MISSIONS[id].name} at ${n}P`).not.toBeNull();
+        const done = m.completedTurn;
+        play(g, {});
+        expect(m.completedTurn).toBe(done);
+        expect(standings(g).find((r) => r.seat === 0)!.missionInfluence).toBe(3);
+      }
+    });
 
   it("missions stay private: a rival's mission term is not in the standings' public Influence", () => {
     const g = createGame(2, 1, T0);

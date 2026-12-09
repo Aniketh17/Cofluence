@@ -14,20 +14,22 @@ Everything runs on Cloudflare Workers Free: a single Worker that serves the stat
 
 ## Layers
 
-- **`src/domain/`** is the rules engine. It is pure and deterministic: the same board and orders always give the same result, whatever order players placed or locked them in (`src/domain/conquest/`). The only randomness, the seat shuffle at match start, happens in the server before the engine runs. The CORE campaign lives in `game.ts` (`updateCore`, `holdsChain`, `standings`): Hold is counted at each turn end and a CORE win ends the match after that turn's report. `orders.ts` exports `sourceBudget`, the same per-source troop budget the server enforces, which the client shows in the order preview. `advance()` is idempotent, which makes duplicate or late Durable Object alarms harmless. The engine has no I/O, so the tests and the server run the same code.
+- **`src/domain/`** is the rules engine. It is pure and deterministic: the same board and orders always give the same result, whatever order players placed or locked them in (`src/domain/conquest/`). All randomness comes from the server: the seat shuffle and the map orientation are picked before the engine runs, and the mission deal uses a random source the server passes to `createGame`. The CORE campaign lives in `game.ts` (`updateCore`, `holdsChain`, `standings`): Hold is counted at each turn end and a CORE win ends the match after that turn's report. `orders.ts` exports `sourceBudget`, the same per-source troop budget the server enforces, which the client shows in the order preview. Secret missions live in `missions.ts` (deal, progress from each turn report, the one-time reward) and PACTs in `pacts.ts` (proposals, Truces, Betrayal, Joint Strike checks, and `settleTurn` at §8 step 9); `game.ts` calls both from `resolveNow`. `advance()` is idempotent, which makes duplicate or late Durable Object alarms harmless. The engine has no I/O, so the tests and the server run the same code.
 - **`src/shared/`** holds the versioned wire protocol (`v: 2`). `parseClientMessage` validates every field of every incoming message, and anything malformed is dropped. `view.ts` defines the per-player view types.
 - **`src/server/`**
   - `RoomObject` keeps the whole room state as one JSON row in SQLite. It uses the hibernation WebSocket API (`acceptWebSocket`, and an auto-response to `ping` so heartbeats don't wake it) and a single alarm set to the earliest pending deadline: phase end, grace expiry, rematch end or idle expiry.
   - `RegistryObject` issues unique room codes, enforces the global seat cap atomically (seats held in a reconnection grace period still count), and rate-limits code guessing to 25 failed lookups per IP per 10 minutes.
 - **`src/client/`** is a React 19 + motion app.
-  - The board is a hand-built isometric hex map in SVG (`src/client/map/`).
+  - The board is a hand-built isometric hex map in SVG (`src/client/map/`). Each match is drawn in one of 12 orientations chosen by the server (`orientLayout`, I-28); only the drawing changes.
+  - The tutorial (`src/client/tutorial/`) runs fixed lessons through the same engine, entirely in the browser; it never talks to the server.
+  - The Board Lab (`src/client/lab/`) is loaded only by the dev server.
   - Sound is synthesized with Web Audio, so there are no audio files.
   - `useRoom` owns the socket: it authenticates first, sends a heartbeat every 20 s, reconnects with backoff, and queues commands while offline.
 
 ## Privacy model
 
 - **Tokens.** Joining returns a random 256-bit token. The server stores only its SHA-256 hash. The token travels in the first WebSocket message, never in a URL, so it never appears in logs or browser history. The client keeps it in `localStorage` for that room only.
-- **Views.** The server builds a separate view for each player. A player's orders appear only in their own view (`match.me`). Everyone sees who has locked, but never what anyone ordered; after resolution everyone sees the same turn report. `scripts/e2e.ts` checks all of this against a live server.
+- **Views.** The server builds a separate view for each player. A player's orders, secret mission, PACT proposals and accepted Joint Strikes appear only in their own view (`match.me`); a rival's mission Influence is left out until the results. Everyone sees who has locked, but never what anyone ordered; after resolution everyone sees the same turn report. `scripts/e2e.ts` checks all of this against a live server.
 - **Data lifetime.** There is no persistent match history. Results live in memory until the room moves on, a rematch deletes all match data, and a closing room runs `deleteAll()` on its storage. Nothing logs credentials or unrevealed orders.
 - **Origin checks.** Every state-changing request is checked for same origin.
 

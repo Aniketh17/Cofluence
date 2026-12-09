@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowRight, BookOpen, Plus, ShieldCheck, Users, Zap } from "lucide-react";
+import { ArrowRight, BookOpen, GraduationCap, Plus, ShieldCheck, Users, Zap } from "lucide-react";
 import { getLayout } from "../../domain/hex/layout.ts";
 import { hexDistance } from "../../domain/hex/coords.ts";
 import type { Territory } from "../../domain/conquest/targets.ts";
@@ -123,9 +123,14 @@ export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => v
             <span id="home-code-hint" className="sr-only">
               Six letters or numbers from your host
             </span>
-            <Btn className="btn btn--ghost" onClick={onHowTo}>
-              <BookOpen size={18} /> How to Play
-            </Btn>
+            <div className="row-gap home-learn">
+              <Btn className="btn btn--ghost" onClick={onHowTo}>
+                <BookOpen size={18} /> How to Play
+              </Btn>
+              <Btn className="btn btn--ghost" onClick={() => go({ name: "tutorial" })}>
+                <GraduationCap size={18} /> Tutorial
+              </Btn>
+            </div>
           </motion.div>
 
           <motion.ul

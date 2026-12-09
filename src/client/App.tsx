@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import "./styles/board.css";
 import "./styles/screens.css";
@@ -11,19 +11,39 @@ import { Onboarding, onboardingSeen } from "./screens/Onboarding.tsx";
 import { fadeSlide } from "./components/ui.tsx";
 import { isRoomCode } from "../shared/protocol.ts";
 import { sfx } from "./lib/sfx.ts";
-import { BoardLab } from "./lab/BoardLab.tsx";
+import { Tutorial } from "./tutorial/Tutorial.tsx";
 
-export type Route = { name: "home" } | { name: "create" } | { name: "room"; code: string } | { name: "lab" };
+// The Board Lab is a development tool (I-09): it is only routed by the dev server, and the
+// production bundle never loads it.
+const BoardLab = import.meta.env.DEV
+  ? lazy(() => import("./lab/BoardLab.tsx").then((m) => ({ default: m.BoardLab })))
+  : null;
+
+export type Route =
+  | { name: "home" }
+  | { name: "create" }
+  | { name: "room"; code: string }
+  | { name: "lab" }
+  | { name: "tutorial" };
 
 function parse(path: string): Route {
   const m = /^\/r\/([A-Za-z0-9]{6})\/?$/.exec(path);
   if (m && isRoomCode(m[1]!.toUpperCase())) return { name: "room", code: m[1]!.toUpperCase() };
   if (path === "/create") return { name: "create" };
-  if (path === "/lab") return { name: "lab" }; // Phase 1 hex-map prototype (redesign branch only)
+  if (path === "/tutorial") return { name: "tutorial" };
+  if (BoardLab && path === "/lab") return { name: "lab" }; // Phase 1 prototype, dev server only
   return { name: "home" };
 }
 const toPath = (r: Route) =>
-  r.name === "room" ? `/r/${r.code}` : r.name === "create" ? "/create" : r.name === "lab" ? "/lab" : "/";
+  r.name === "room"
+    ? `/r/${r.code}`
+    : r.name === "create"
+      ? "/create"
+      : r.name === "lab"
+        ? "/lab"
+        : r.name === "tutorial"
+          ? "/tutorial"
+          : "/";
 
 export function App() {
   const [route, setRoute] = useState<Route>(() => parse(location.pathname));
@@ -58,10 +78,22 @@ export function App() {
             {route.name === "home" && <Home go={go} onHowTo={() => setHowTo(true)} />}
             {route.name === "create" && <CreateRoom go={go} />}
             {route.name === "room" && <RoomGate code={route.code} go={go} onHowTo={() => setHowTo(true)} />}
-            {route.name === "lab" && <BoardLab />}
+            {route.name === "lab" && BoardLab && (
+              <Suspense fallback={null}>
+                <BoardLab />
+              </Suspense>
+            )}
+            {route.name === "tutorial" && <Tutorial go={go} />}
           </motion.div>
         </AnimatePresence>
-        <Onboarding open={howTo} onClose={() => setHowTo(false)} />
+        <Onboarding
+          open={howTo}
+          onClose={() => setHowTo(false)}
+          onTutorial={() => {
+            setHowTo(false);
+            go({ name: "tutorial" });
+          }}
+        />
       </div>
     </MotionConfig>
   );

@@ -71,6 +71,8 @@ export interface MyPacts {
 export interface MatchView {
   /** Number of seats: selects the board layout. */
   players: number;
+  /** Which of the 12 rotations or mirrorings the map is drawn in (H-22; presentation only). */
+  orientation: number;
   turn: number;
   totalTurns: number;
   phase: GamePhase;
@@ -124,6 +126,7 @@ export interface StandingView {
 
 export interface MatchResults {
   players: number;
+  orientation: number;
   turnsPlayed: number;
   totalTurns: number;
   endReason: EndReason;

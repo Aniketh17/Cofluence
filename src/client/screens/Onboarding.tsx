@@ -88,7 +88,15 @@ function Art({ kind }: { kind: string }) {
   );
 }
 
-export function Onboarding({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function Onboarding({
+  open,
+  onClose,
+  onTutorial,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onTutorial?: () => void;
+}) {
   const [i, setI] = useState(0);
   const [rules, setRules] = useState(false);
   const close = () => {
@@ -166,6 +174,17 @@ export function Onboarding({ open, onClose }: { open: boolean; onClose: () => vo
             <button className="link-btn" onClick={() => setRules(true)}>
               Full rules reference →
             </button>
+            {onTutorial && (
+              <button
+                className="link-btn"
+                onClick={() => {
+                  localStorage.setItem(KEY, "1");
+                  onTutorial();
+                }}
+              >
+                Play the guided tutorial →
+              </button>
+            )}
           </div>
         </div>
       ) : (

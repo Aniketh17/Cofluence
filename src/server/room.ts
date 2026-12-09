@@ -38,12 +38,15 @@ import {
 import type { MatchResults, MatchView, PlayerId, RoomView } from "../shared/view.ts";
 import { missionProgress } from "../domain/conquest/missions.ts";
 import { markedTraitors, truceInForce } from "../domain/conquest/pacts.ts";
+import { ORIENTATIONS } from "../domain/hex/layout.ts";
 
 /** A running match: the pure game state plus which player sits in which seat. */
 interface RoomMatch {
   game: GameState;
   /** seatIds[seat] = player id. Seats are shuffled at start; the board layout is fixed per count. */
   seatIds: PlayerId[];
+  /** How the map is drawn for this match (H-22): presentation only, never read by the rules. */
+  orientation?: number;
 }
 import { registryStub, type Env } from "./env.ts";
 
@@ -443,6 +446,8 @@ export class RoomObject extends DurableObject<Env> {
         return crypto.getRandomValues(new Uint32Array(1))[0]! / 4294967296;
       }),
       seatIds,
+      // H-22 / SPEC §2.2: a random rotation or mirroring of the map, the same for every player.
+      orientation: crypto.getRandomValues(new Uint32Array(1))[0]! % ORIENTATIONS,
     };
     s.stage = "match";
     this.results = null;
@@ -692,6 +697,7 @@ export class RoomObject extends DurableObject<Env> {
     const mine = mySeat >= 0 ? g.missions[mySeat]! : null;
     return {
       players: g.players,
+      orientation: m.orientation ?? 0,
       turn: g.turn,
       totalTurns: g.totalTurns,
       phase: g.phase,
@@ -751,6 +757,7 @@ export class RoomObject extends DurableObject<Env> {
     const g = m.game;
     return {
       players: g.players,
+      orientation: m.orientation ?? 0,
       turnsPlayed: g.turn,
       totalTurns: g.totalTurns,
       endReason: g.endReason ?? "turns",

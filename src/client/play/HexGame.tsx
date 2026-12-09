@@ -26,7 +26,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { getLayout } from "../../domain/hex/layout.ts";
+import { getLayout, orientLayout } from "../../domain/hex/layout.ts";
 import {
   checkOrders,
   checkSingle,
@@ -91,7 +91,7 @@ export function HexGame({
   onLeave: () => void;
 }) {
   const m = view.match!;
-  const layout = useMemo(() => getLayout(m.players), [m.players]);
+  const layout = useMemo(() => orientLayout(getLayout(m.players), m.orientation), [m.players, m.orientation]);
   const board: BoardState = useMemo(
     () => ({ layout, territories: m.territories, turn: m.turn }),
     [layout, m.territories, m.turn],

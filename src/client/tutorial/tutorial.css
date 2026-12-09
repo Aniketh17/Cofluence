@@ -1,0 +1,66 @@
+/* Guided tutorial (SPEC §15). Reuses the match screen's layout from play.css. */
+.tut {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100dvh;
+  padding: 12px clamp(10px, 2vw, 22px) 22px;
+}
+.tut-progress {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.tut-progress i {
+  width: 22px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--sky-200);
+}
+.tut-progress i.done {
+  background: var(--leaf);
+}
+.tut-progress i.on {
+  background: var(--sun);
+}
+.tut-card h2 {
+  margin: 2px 0 8px;
+  font-family: var(--font-display);
+}
+.tut-card p {
+  line-height: 1.5;
+}
+.tut-example {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+.tut-tag {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--sky-100);
+  color: var(--sky-700);
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.tut-hint {
+  margin: 6px 0 0;
+  color: var(--sun-deep);
+  font-weight: 700;
+}
+.tut-hold {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--r-sm);
+  background: #fff;
+  border: 1px solid var(--sky-200);
+}
+.tut .ob-nav {
+  margin-top: 14px;
+}

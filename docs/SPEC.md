@@ -73,7 +73,7 @@ Smaller games remove ("submerge") the land farthest from every Home Base. Each p
 | Minimum natural region                         | ≥ 12                         |
 | Every territory reachable from every Home Base | required                     |
 
-The server randomises only what doesn't affect fairness: which seat gets which Home Base, and (IMPL, Phase 3) the rotation or mirroring of the map.
+The server randomises only what doesn't affect fairness: which seat gets which Home Base, and (IMPL, Phase 6, I-28) the rotation or mirroring of the map, which changes only how it is drawn.
 
 ### 2.3 Territory states — IMPL
 

@@ -122,6 +122,29 @@ export function getLayout(players: number): BoardLayout {
   return layout;
 }
 
+/** Number of ways the map can be drawn: six rotations, each optionally mirrored. */
+export const ORIENTATIONS = SYMMETRIES.length;
+
+const oriented = new Map<string, BoardLayout>();
+
+/**
+ * The same board drawn in one of the 12 orientations (SPEC §2.2, H-22). Presentation only:
+ * tile ids, kinds, seats and adjacency are unchanged, so every rule and fairness check holds;
+ * only the hex coordinates the map is drawn from are rotated or mirrored about the CORE.
+ */
+export function orientLayout(layout: BoardLayout, orientation: number): BoardLayout {
+  const o = Number.isInteger(orientation) && orientation > 0 && orientation < ORIENTATIONS ? orientation : 0;
+  if (o === 0) return layout;
+  const key = `${layout.players}:${o}`;
+  let out = oriented.get(key);
+  if (!out) {
+    const f = SYMMETRIES[o]!;
+    out = { ...layout, tiles: layout.tiles.map((t) => ({ ...t, hex: f(t.hex) })) };
+    oriented.set(key, out);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------
 
 interface Draft {
