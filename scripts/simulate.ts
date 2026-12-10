@@ -3,8 +3,10 @@
  * it is never bundled, and no player ever plays against it. It drives the real engine
  * (src/domain/conquest/game.ts) with simple scripted order policies and reports what happens:
  * how matches end, when the CORE is won, seat fairness, recovery, whether anyone gets stuck, and
- * whether every secret mission can be completed at every player count (SPEC §11). Seats also make
- * scripted Joint Strikes, so the PACT mission (Diplomat) can be measured.
+ * whether every secret mission can be completed at every player count (SPEC §11). It plays the
+ * Contested Gates rules (GATE_REDESIGN.md §A): campaigners head for a Gate they may use (never their
+ * own region's) and assault the CORE from it. Seats also make scripted Pincers between the target
+ * owner's two ring neighbours, so the PACT mission (Diplomat) can be measured.
  *
  *   npm run simulate            → writes docs/SIMULATION_REPORT.md
  *   npm run simulate -- 50      → 50 matches per player count and length (default 120)
@@ -12,11 +14,12 @@
  * The numbers are evidence about these policies, not a balance claim about human play.
  */
 import { writeFileSync } from "node:fs";
-import { getLayout, type BoardLayout } from "../src/domain/hex/layout.ts";
+import { getLayout, mayUseGate, usableGatesByDistance, type BoardLayout } from "../src/domain/hex/layout.ts";
 import { EVENTS, EVENT_IDS, type EventId } from "../src/domain/conquest/events.ts";
 import { walkDistances } from "../src/domain/hex/fairness.ts";
 import { checkOrders, maxCount, type Order, type OrderSlots } from "../src/domain/conquest/orders.ts";
 import { MISSION_IDS, MISSIONS, missionComplete, type MissionId } from "../src/domain/conquest/missions.ts";
+import { pincerPartners } from "../src/domain/conquest/pacts.ts";
 import {
   answerPact,
   boardOf,
@@ -25,6 +28,7 @@ import {
   resolveNow,
   advance,
   setOrder,
+  turnRing,
   RESOLUTION_MS,
   type GameState,
 } from "../src/domain/conquest/game.ts";
@@ -54,7 +58,14 @@ function mulberry(a: number) {
 const distCache = new Map<string, number[]>();
 const toGate = (layout: BoardLayout, seat: number) => {
   const k = `${layout.players}:${seat}`;
-  if (!distCache.has(k)) distCache.set(k, walkDistances(layout, layout.gates[seat]!));
+  if (!distCache.has(k)) {
+    // Distance to the nearest Gate this seat may use (never its own region's).
+    const per = usableGatesByDistance(layout, seat).map((g) => walkDistances(layout, g));
+    distCache.set(
+      k,
+      layout.tiles.map((t) => Math.min(...per.map((d) => d[t.id] ?? Infinity))),
+    );
+  }
   return distCache.get(k)!;
 };
 
@@ -101,12 +112,18 @@ function score(board: BoardState, seat: number, o: Order, p: Policy, rnd: () => 
       const margin = o.count - def;
       if (margin <= 0) return -20 + noise;
       const safe = margin > 2 ? 10 : 0; // still wins if fortified
-      return (p === "raider" ? 40 : p === "campaigner" ? 22 : 12) + safe + noise;
+      // Campaigners prize a Gate they may use: it is their way to the CORE.
+      const gate =
+        p === "campaigner" && layout.tiles[o.to]!.kind === "gate" && mayUseGate(layout, seat, o.to) ? 25 : 0;
+      return (p === "raider" ? 40 : p === "campaigner" ? 22 : 12) + safe + gate + noise;
     }
-    case "conquer":
-      return (p === "settler" ? 45 : 30) + (p === "campaigner" ? 8 - (d[o.to] ?? 8) : 0) + noise;
+    case "conquer": {
+      const gate =
+        p === "campaigner" && layout.tiles[o.to]!.kind === "gate" && mayUseGate(layout, seat, o.to) ? 20 : 0;
+      return (p === "settler" ? 45 : 30) + (p === "campaigner" ? 8 - Math.min(d[o.to] ?? 8, 8) : 0) + gate + noise;
+    }
     case "reinforce": {
-      const intoGate = layout.tiles[o.to]!.kind === "gate" && o.to === layout.gates[seat];
+      const intoGate = q.gates.includes(o.to);
       if (holds && o.to === layout.coreId) return 60 + noise;
       if (p === "campaigner" && intoGate && q.territories >= 7) return 50 + o.count + noise;
       return 2 + noise;
@@ -143,8 +160,9 @@ const eventAgg: Record<
 > = {};
 
 /**
- * Scripted Joint Strike (test-only): a raider or campaigner that borders a third player's territory
- * which another player also borders proposes it; the partner accepts; both attack it in slot 1.
+ * Scripted Pincer (test-only): a raider or campaigner that borders a rival's territory proposes a
+ * Pincer to the rival's other ring neighbour when that player borders it too; the partner accepts,
+ * the proposer leads, and both attack it in slot 1.
  */
 function scriptJoint(g: GameState, layout: BoardLayout, pol: Policy[], rnd: () => number, st: Stats) {
   const n = g.players;
@@ -172,10 +190,10 @@ function scriptJoint(g: GameState, layout: BoardLayout, pol: Policy[], rnd: () =
       if (owner === null || target === layout.coreId) continue;
       const mine = strongest(s, target);
       if (!mine) continue;
-      const partner = [...Array(n).keys()].find(
-        (p) => p !== s && p !== owner && !forced.has(p) && strongest(p, target) !== null,
-      );
-      if (partner === undefined) continue;
+      const pair = pincerPartners(owner, turnRing(g));
+      if (!pair || !pair.includes(s)) continue;
+      const partner = pair[0] === s ? pair[1] : pair[0];
+      if (forced.has(partner) || strongest(partner, target) === null) continue;
       if (!proposePact(g, s, "joint", partner, target).ok) continue;
       const id = g.pacts.proposals.find((x) => x.from === s && x.to === partner)!.id;
       if (!answerPact(g, partner, id, true).ok) continue;
@@ -206,7 +224,7 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
       const strike = forced.get(s);
       if (strike) {
         const r = setOrder(g, s, 0, strike);
-        if (!r.ok) throw new Error(`engine refused a Joint Strike attack: ${r.error}`);
+        if (!r.ok) throw new Error(`engine refused a Pincer attack: ${r.error}`);
         chosen[0] = strike;
       }
       for (let slot = strike ? 1 : 0; slot < 3; slot++) {
@@ -222,7 +240,6 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
         if (!r.ok) throw new Error(`engine refused a legal order: ${r.error}`);
       }
     }
-    const before = g.territories.map((t) => ({ ...t }));
     resolveNow(g, now);
     st.recoveryTurns += g.lastReport!.recovery.length;
     const ev = g.lastReport!.event ?? "none";
@@ -238,9 +255,11 @@ function playMatch(n: number, turns: number, seed: number, st: Stats) {
       if (dip[s] && cnt >= 4) back[s] = true;
       if (cnt <= 3) {
         const h = layout.homes[s]!;
-        // the one-off +3 mission reward is not growth
-        const reward = g.lastMissionDone.includes(s) ? 3 : 0;
-        const gain = g.territories[h]!.troops - before[h]!.troops - reward;
+        // Growth as the engine reports it (plus Rally Call): troops moved in by REINFORCE and the
+        // one-off mission reward are not growth.
+        const gain =
+          (g.lastReport!.growth.find((x) => x.id === h)?.gain ?? 0) +
+          (g.lastReport!.rally.find((x) => x.seat === s)?.gain ?? 0);
         ea.smallHome = Math.max(ea.smallHome, gain);
         // H-17's limit (≤ 3) is for ordinary turns: Bountiful Harvest (+6, Q1) and Rally Call add to it.
         if (ev !== "harvest" && ev !== "rallyCall") st.maxSmallGrowth = Math.max(st.maxSmallGrowth, gain);
@@ -347,7 +366,7 @@ ${rows.join("\n")}
 
 Share of seats (still in the match at the end) whose play met each mission's condition by the end of the match, all lengths together. Every seat's progress is tracked for all eight missions, whatever it chose. The conditions are the approved ones (H-28). The requirement is that every mission can be completed at every player count (Diplomat is not dealt in 2-player games, I-08). Scripted policies trade land far less than people do, so the aggressive and defensive columns are understated: this is not human-game evidence, and mission balance is judged in real playtests (H-28).
 
-| P | Seats | ${MISSION_IDS.map((id) => MISSIONS[id].name).join(" | ")} | Joint Strikes made / captured |
+| P | Seats | ${MISSION_IDS.map((id) => MISSIONS[id].name).join(" | ")} | Pincers made / captured |
 | --- | --- | ${MISSION_IDS.map(() => "---").join(" | ")} | --- |
 ${COUNTS.map((n) => {
   const a = missionAgg[n]!;

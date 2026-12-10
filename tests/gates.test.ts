@@ -311,6 +311,8 @@ describe("Pincer PACT", () => {
         const sup = lead === p ? q : p;
         expect(standings(g).find((r) => r.seat === sup)!.pactInfluence).toBe(2);
         expect(standings(g).find((r) => r.seat === lead)!.pactInfluence).toBe(0);
+        expect(standings(g).find((r) => r.seat === sup)!.pincerWins).toBe(1);
+        expect(standings(g).find((r) => r.seat === lead)!.pincerWins).toBe(0);
         expect(g.lastPacts!.joint[0]).toMatchObject({ lead, outcome: "captured" });
         expect(g.missions[p]!.stats.jointWins).toBe(1);
         expect(g.missions[q]!.stats.jointWins).toBe(1);
