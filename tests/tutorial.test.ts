@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { getLayout } from "../src/domain/hex/layout.ts";
 import { checkOrders, emptySlots, type Order, type OrderSlots } from "../src/domain/conquest/orders.ts";
 import { resolveTurn } from "../src/domain/conquest/resolve.ts";
-import { validTargets, type BoardState } from "../src/domain/conquest/targets.ts";
+import { validTargets, type BoardState, gateAccess } from "../src/domain/conquest/targets.ts";
 import { advance, createGame, resolveNow, setOrder, RESOLUTION_MS } from "../src/domain/conquest/game.ts";
 import { ALLY, buildLessons, RIVAL, TUTORIAL_PLAYERS, YOU } from "../src/client/tutorial/lessons.ts";
 
@@ -26,6 +26,7 @@ describe("tutorial lessons", () => {
       "reinforce",
       "attack",
       "fortify",
+      "gate",
       "pact",
       "core",
       "done",
@@ -93,7 +94,24 @@ describe("tutorial lessons", () => {
     expect(unfortified.report.battles[0]!.captor).toBe(RIVAL);
   });
 
-  it("pact: the Joint Strike combines 5 + 4 against 6; the proposer takes it", () => {
+  it("board: you start with your own region's Gate, which is closed to you", () => {
+    const l = lessons.find((x) => x.id === "board")!;
+    const own = L.gates[L.gateOrigin.indexOf(YOU)]!;
+    expect(l.board[own]).toEqual({ owner: YOU, troops: 2 });
+    expect(gateAccess({ layout: L, territories: l.board, turn: 1 }, YOU).get(own)).toBe("closed");
+    expect(l.spotlight).toContain(own);
+  });
+
+  it("gate: capturing Rival's Gate makes it OPEN for you, and its plaque still names Rival", () => {
+    const { l, r } = play("gate");
+    const gate = (l.order as { to: number }).to;
+    expect(L.tiles[gate]!.kind).toBe("gate");
+    expect(L.gateOrigin[L.gates.indexOf(gate)]).toBe(RIVAL);
+    expect(r.territories[gate]!.owner).toBe(YOU);
+    expect(gateAccess({ layout: L, territories: r.territories, turn: l.turn }, YOU).get(gate)).toBe("open");
+  });
+
+  it("pact: the Pincer combines 5 + 4 against 6; the lead takes it", () => {
     const { l, r } = play("pact");
     const b = r.report.battles[0]!;
     expect(b.captor).toBe(YOU);

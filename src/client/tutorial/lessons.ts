@@ -1,11 +1,17 @@
 /**
  * The guided tutorial's fixed example boards (SPEC §15, H-08). Nothing here plays: each lesson is a
  * fixed position with the one order the player is taught to give. Where a lesson needs another
- * player's move (a planned attack to defend against, a partner's half of a Joint Strike), that move
+ * player's move (a planned attack to defend against, a partner's half of a Pincer), that move
  * is part of the fixed example and is shown to the player in advance, labelled as an example.
  * Outcomes come from the real engine (resolveTurn, and the real game state for the CORE lesson).
  */
-import { getLayout, type BoardLayout, routeTo, usableGatesByDistance } from "../../domain/hex/layout.ts";
+import {
+  gateOriginOf,
+  getLayout,
+  routeTo,
+  usableGatesByDistance,
+  type BoardLayout,
+} from "../../domain/hex/layout.ts";
 import { walkDistances } from "../../domain/hex/fairness.ts";
 import { CORE_GUARDIAN, type JointStrike } from "../../domain/conquest/resolve.ts";
 import { CORE_OPENS_TURN, type Territory } from "../../domain/conquest/targets.ts";
@@ -24,7 +30,7 @@ export interface ExampleMove {
 }
 
 export interface Lesson {
-  id: "board" | "conquer" | "reinforce" | "attack" | "fortify" | "pact" | "core" | "done";
+  id: "board" | "conquer" | "reinforce" | "attack" | "fortify" | "gate" | "pact" | "core" | "done";
   title: string;
   /** What the player is asked to do (or, for a reading step, what to look at). */
   task: string;
@@ -35,7 +41,7 @@ export interface Lesson {
   /** The exact order taught. Its count is fixed (the most the source can send). */
   order: Order | null;
   example: ExampleMove[];
-  /** The PACT lesson: the player first proposes this Joint Strike, then attacks. */
+  /** The PACT lesson: the player first proposes this Pincer, then attacks. */
   joint: JointStrike | null;
   /** Shown after the turn resolves. */
   after: string;
@@ -43,22 +49,34 @@ export interface Lesson {
   spotlight: number[];
 }
 
-/** A shortest route from a seat's Home Base to the nearest Gate it may use (Home Base first). */
-export function routeOf(layout: BoardLayout, seat: number): number[] {
-  return routeTo(layout, seat, usableGatesByDistance(layout, seat)[0]!);
+/**
+ * A shortest route from a seat's Home Base to a Gate it may use (Home Base first): the nearest one
+ * from the region of `prefer` if there is one, else the nearest usable Gate.
+ */
+export function routeOf(layout: BoardLayout, seat: number, prefer?: number): number[] {
+  const usable = usableGatesByDistance(layout, seat);
+  const pick = usable.find((g) => gateOriginOf(layout, g) === prefer) ?? usable[0]!;
+  return routeTo(layout, seat, pick);
 }
 
 function base(layout: BoardLayout): Territory[] {
   const t: Territory[] = layout.tiles.map(() => ({ owner: null, troops: 0 }));
   t[layout.coreId] = { owner: null, troops: CORE_GUARDIAN };
   layout.homes.forEach((h, s) => (t[h] = { owner: s, troops: 4 }));
+  // Each player also starts holding the Gate of their own region (which they can never use).
+  layout.gates.forEach((g, i) => {
+    const origin = layout.gateOrigin[i];
+    if (origin !== null && origin !== undefined) t[g] = { owner: origin, troops: 2 };
+  });
   return t;
 }
 
 export function buildLessons(): Lesson[] {
   const L = getLayout(TUTORIAL_PLAYERS);
-  const path = routeOf(L, YOU); // [home, x1, x2, gate]
+  const path = routeOf(L, YOU, RIVAL); // [home, x1, x2, ..., Rival's Gate]
   const [home, x1, x2, gate] = [path[0]!, path[1]!, path[2]!, path[path.length - 1]!];
+  const ownGate = L.gates[L.gateOrigin.indexOf(YOU)]!;
+  const beforeGate = path[path.length - 2]!;
   const plainLand = (id: number) => L.tiles[id]!.kind === "land" && !path.includes(id);
   // A rival territory next to x2, and an ally territory next to that one (for the Joint Strike).
   const enemy = L.adjacency[x2]!.find(plainLand)!;
@@ -73,12 +91,12 @@ export function buildLessons(): Lesson[] {
   add({
     id: "board",
     title: "Your island",
-    task: "This is your Home Base, with 4 troops. Home Bases can never be attacked, so nobody is ever knocked out. The CORE sits in the middle: it can only be reached across the bridge from a Gate.",
+    task: "This is your Home Base, with 4 troops. Home Bases can never be attacked, so nobody is ever knocked out. The CORE sits in the middle, reached only across a bridge from a Gate. You start with the Gate of your own region, but it is CLOSED to you: its plaque shows your emblem and you can never enter the CORE through it. To reach the CORE you must capture another Gate.",
     board: base(L),
     turn: 1,
     command: null,
     order: null,
-    spotlight: [home, gate, L.coreId],
+    spotlight: [home, ownGate, gate, L.coreId],
     after: "",
   });
 
@@ -151,6 +169,22 @@ export function buildLessons(): Lesson[] {
       "Your 3 troops plus FORTIFY's +2 make 5 against 4, so you hold. Without FORTIFY it would have been 4 against 3, and you would have lost it.",
   });
 
+  // Capturing a Gate: the route up to Rival's Gate is yours; take the Gate itself.
+  const gb = base(L);
+  for (const id of path.slice(1, -1)) set(gb, id, YOU, 2);
+  set(gb, beforeGate, YOU, 6);
+  add({
+    id: "gate",
+    title: "Capture a Gate",
+    task: "Your land now reaches Rival's Gate, which they hold with 2 troops. Choose Attack and tap the Gate to send 5 troops.",
+    board: gb,
+    turn: 4,
+    command: "attack",
+    order: { kind: "attack", from: beforeGate, to: gate, count: 5 },
+    after:
+      "The Gate is yours: its banner now shows your colours, while its plaque still shows Rival's region. A Gate you hold, that isn't your own region's and is joined to your Home Base by your territory, is where a CORE assault starts. The ribbon under each Gate tells you: OPEN, CUT OFF, CLOSED or IN REACH.",
+  });
+
   const pb = base(L);
   set(pb, home, YOU, 4);
   set(pb, x1, YOU, 3);
@@ -159,13 +193,13 @@ export function buildLessons(): Lesson[] {
   set(pb, allyTile, ALLY, 6);
   add({
     id: "pact",
-    title: "A PACT: the Joint Strike",
-    task: "Rival's 6 troops are too many for you alone. Propose a Joint Strike to Ally on that territory; then attack it. In this example Ally accepts and attacks with 4.",
+    title: "A PACT: the Pincer",
+    task: "Rival's 6 troops are too many for you alone. You and Ally sit either side of Rival in the seating ring, so you can propose a Pincer: both attack the same Rival territory from your own land, and you agree who leads. Propose it, then place your attack. In this example Ally accepts and attacks with 4.",
     board: pb,
     turn: 4,
     command: "attack",
     order: { kind: "attack", from: x2, to: enemy, count: 5 },
-    joint: { proposer: YOU, partner: ALLY, target: enemy },
+    joint: { proposer: YOU, partner: ALLY, target: enemy, lead: YOU },
     example: [
       {
         seat: ALLY,
@@ -174,7 +208,7 @@ export function buildLessons(): Lesson[] {
       },
     ],
     after:
-      "Your 5 and Ally's 4 combine into one side: 9 against 6. As the proposer you take the territory; Ally gains +2 Influence. A Truce is the other PACT: no attacks between two players for 2 turns, and breaking it is a public Betrayal (−2 Influence).",
+      "Your 5 and Ally's 4 combine into one side: 9 against 6. You led, so you take the territory; Ally, the supporter, gains +2 Influence, and both count it for missions. If either half had been missing, the other would have fought alone with no reward. A Truce is the other PACT: no attacks between two players for 2 turns, and breaking it is a public Betrayal (−2 Influence).",
   });
 
   // CORE: qualified (9 territories with an unbroken route to the Gate), Gate stacked to 8, turn 5.
@@ -195,13 +229,13 @@ export function buildLessons(): Lesson[] {
   add({
     id: "core",
     title: "The road to the CORE",
-    task: `You own 9 territories and an unbroken chain from your Home Base to your Gate, so you qualify. The CORE opens on turn ${CORE_OPENS_TURN}. Your Gate holds 8: choose Attack and tap the CORE to send 7 against its guardian of 6.`,
+    task: `You own 9 territories (Gates count, the CORE doesn't) and hold Rival's captured Gate, joined to your Home Base by your land, so you qualify. The CORE opens on turn ${CORE_OPENS_TURN}. That Gate holds 8: choose Attack and tap the CORE to send 7 across its bridge against the guardian of 6.`,
     board: cb,
     turn: CORE_OPENS_TURN,
     command: "attack",
     order: { kind: "attack", from: gate, to: L.coreId, count: 7 },
     after:
-      "7 against 6: the CORE is yours, Hold 0/3. Keep it, your 9 territories and your chain for 3 turn ends in a row and you win. Losing any of them resets Hold to 0.",
+      "7 against 6: the CORE is yours, Hold 0/3. Keep it, your 9 territories and a usable Gate joined to your Home Base for 3 turn ends in a row and you win. Losing any of them resets Hold to 0.",
   });
 
   add({

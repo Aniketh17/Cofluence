@@ -17,11 +17,11 @@ import {
   Shield,
   Swords,
 } from "lucide-react";
-import { getLayout } from "../../domain/hex/layout.ts";
+import { gateOriginOf, getLayout } from "../../domain/hex/layout.ts";
 import type { OrderKind } from "../../domain/conquest/orders.ts";
 import { emptySlots } from "../../domain/conquest/orders.ts";
 import { resolveTurn, type TurnReport } from "../../domain/conquest/resolve.ts";
-import type { Territory } from "../../domain/conquest/targets.ts";
+import { gateAccess, type Territory } from "../../domain/conquest/targets.ts";
 import {
   advance,
   createGame,
@@ -130,7 +130,7 @@ function Step({
 
   const pick = (k: OrderKind) => {
     if (stage === "done" || reading) return;
-    if (stage === "propose") return setHint("First propose the Joint Strike to Ally.");
+    if (stage === "propose") return setHint("First propose the Pincer to Ally.");
     if (k !== lesson.command) {
       sfx.play("blocked");
       return setHint(`This step teaches ${COMMAND_LABEL[lesson.command!]}.`);
@@ -237,11 +237,18 @@ function Step({
     for (const id of lesson.spotlight)
       pins.push({
         id,
-        text: id === layout.coreId ? "CORE" : layout.tiles[id]!.kind === "gate" ? "Gate" : "Home",
+        text:
+          id === layout.coreId
+            ? "CORE"
+            : layout.tiles[id]!.kind === "gate"
+              ? gateOriginOf(layout, id) === YOU
+                ? "Your Gate: closed"
+                : "Rival's Gate"
+              : "Home",
         tone: "inspect",
       });
   if (proposed && stage !== "done")
-    pins.push({ id: lesson.joint!.target, text: "Joint Strike", tone: "attack" });
+    pins.push({ id: lesson.joint!.target, text: "Pincer", tone: "attack" });
 
   const hold = game?.core.holder != null ? { seat: game.core.holder, hold: game.core.hold } : null;
 
@@ -259,6 +266,7 @@ function Step({
           pins={pins}
           arrows={arrows}
           coreHold={hold}
+          gateMarks={gateAccess({ layout, territories: board, turn: lesson.turn }, YOU)}
           onTileTap={onTap}
           tileLabel={(id) => {
             const t = board[id]!;
@@ -292,15 +300,16 @@ function Step({
                 {stage === "propose" && (
                   <div className="pact-offer">
                     <p className="small">
-                      <Handshake size={14} /> A Joint Strike: you and Ally both ATTACK one of Rival's
-                      territories and your forces combine. You choose the target.
+                      <Handshake size={14} /> A Pincer: you and Ally, Rival's two neighbours in the seating
+                      ring, both ATTACK one of Rival's territories from your own land and your forces
+                      combine. You lead, so the territory will be yours.
                     </p>
                     <button
                       type="button"
                       className="btn btn--sm btn--primary"
                       onClick={() => setHint("pick")}
                     >
-                      <Handshake size={14} /> Propose a Joint Strike to Ally
+                      <Handshake size={14} /> Propose a Pincer to Ally (you lead)
                     </button>
                     {hint === "pick" && (
                       <p className="small tut-hint" role="status">

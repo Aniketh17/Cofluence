@@ -45,7 +45,7 @@ import {
   validTargets,
   type BoardState,
 } from "../../domain/conquest/targets.ts";
-import { jointTargetProblem } from "../../domain/conquest/pacts.ts";
+import { jointTargetProblem, leadOf } from "../../domain/conquest/pacts.ts";
 import { MISSIONS } from "../../domain/conquest/missions.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import { MissionCard, PactPanel } from "./Diplomacy.tsx";
@@ -122,7 +122,7 @@ export function HexGame({
   const [slot, setSlot] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
-  /** Partner seat while choosing a Joint Strike target on the map. */
+  /** Partner seat while choosing a Pincer target on the map. */
   const [pactPick, setPactPick] = useState<number | null>(null);
   /** The Pincer lead chosen in the PACT panel (the proposer by default, G-7). */
   const [pactLead, setPactLead] = useState<number | null>(null);
@@ -227,7 +227,7 @@ export function HexGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pactPick, board, mySeat, editable]);
 
-  /** Starts an ATTACK aimed at a territory (the Joint Strike target), if one is possible. */
+  /** Starts an ATTACK aimed at a territory (the Pincer target), if one is possible. */
   const attackTarget = (to: number) => {
     if (!editable) return;
     setPactPick(null);
@@ -940,19 +940,23 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
               {r.rally.map((x) => `${m.seats[x.seat]?.name} +${x.gain}`).join(", ")} on the Home Base.
             </li>
           )}
-          {m.lastPacts?.joint.map((j, i) => (
-            <li key={`j${i}`}>
-              <Handshake size={14} /> Joint Strike by {m.seats[j.proposer]?.name} and{" "}
-              {m.seats[j.partner]?.name} on {name(j.target)}:{" "}
-              {j.outcome === "captured"
-                ? `captured. ${m.seats[j.partner]?.name} gains +2 Influence.`
-                : j.outcome === "failed"
-                  ? "the combined attack failed."
-                  : j.outcome === "both-missing"
-                    ? "neither partner attacked."
-                    : `${m.seats[j.outcome === "partner-missing" ? j.partner : j.proposer]?.name} didn't attack, so nothing combined.`}
-            </li>
-          ))}
+          {m.lastPacts?.joint.map((j, i) => {
+            const lead = leadOf(j);
+            const supporter = lead === j.proposer ? j.partner : j.proposer;
+            return (
+              <li key={`j${i}`}>
+                <Handshake size={14} /> Pincer by {m.seats[lead]?.name} (lead) and {m.seats[supporter]?.name}{" "}
+                on {name(j.target)}:{" "}
+                {j.outcome === "captured"
+                  ? `captured for ${m.seats[lead]?.name}. ${m.seats[supporter]?.name} gains +2 Influence.`
+                  : j.outcome === "failed"
+                    ? "the combined attack failed."
+                    : j.outcome === "both-missing"
+                      ? "neither partner attacked."
+                      : `${m.seats[j.outcome === "partner-missing" ? j.partner : j.proposer]?.name} didn't attack, so the other half fought alone, with no reward.`}
+              </li>
+            );
+          })}
           {m.lastPacts?.betrayals.map((b, i) => (
             <li key={`t${i}`} className="warn">
               <TriangleAlert size={14} /> Betrayal: {m.seats[b.seat]?.name} attacked{" "}

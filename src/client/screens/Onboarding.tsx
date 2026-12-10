@@ -31,7 +31,7 @@ const DEMO_SEATS = [
 const SLIDES = [
   {
     title: "An island of hexes",
-    body: "Every player starts with a Home Base on the shore holding 4 troops. The CORE sits in the middle, reachable only across bridges from the Gates around it.",
+    body: "Every player starts with a Home Base holding 4 troops and the Gate of their own region. The CORE sits in the middle, reachable only across bridges from the Gates around it, and your own region's Gate is closed to you: you must capture another.",
     art: "board",
   },
   {
@@ -51,12 +51,12 @@ const SLIDES = [
   },
   {
     title: "The road to the CORE",
-    body: "Own 9 territories with an unbroken chain from your Home Base to a Gate, then, from turn 5, attack the CORE from that Gate: its guardian has 6 troops. Hold it with your chain intact for 3 turns and you win. Otherwise, after the last turn, the most Influence wins.",
+    body: "Own 9 territories and capture a Gate that isn't your own region's, joined to your Home Base by your land. From turn 5, attack the CORE from that Gate across its bridge: its guardian has 6 troops. Hold it, still qualified, for 3 turns and you win. Otherwise, after the last turn, the most Influence wins.",
     art: "core",
   },
   {
     title: "Missions and PACTs",
-    body: "At the start you pick one of two secret missions: complete it for +3 Influence and +3 troops. During planning you can propose PACTs: a Joint Strike combines two players' attacks on a third player's territory, and a Truce promises two turns of peace. Breaking a Truce is a public Betrayal. From turn 2, a public event changes one rule each turn.",
+    body: "At the start you pick one of two secret missions: complete it for +3 Influence and +3 troops. During planning you can propose PACTs: a Pincer lets the two neighbours of a player in the seating ring combine their attacks on one of that player's territories, and a Truce promises two turns of peace. Breaking a Truce is a public Betrayal. From turn 2, a public event changes one rule each turn.",
     art: "pacts",
   },
 ];
@@ -292,20 +292,46 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
         </dl>
       </section>
       <section>
+        <h3>Gates</h3>
+        <ul>
+          <li>
+            Each Gate's round <b>plaque</b> shows the region it belongs to and never changes; its{" "}
+            <b>banner</b> shows who holds it now and changes the moment it is captured. Free Gates (2-player
+            boards) have a plain "F" plaque.
+          </li>
+          <li>
+            You start holding your own region's Gate, but you can never enter the CORE through it, even after
+            losing and retaking it, and your troops can't cross its bridge.
+          </li>
+          <li>
+            A Gate is <b>usable</b> by you when you hold it, it isn't your region's, and your territory joins it
+            to your Home Base without a break. A CORE attack must start from a usable Gate.
+          </li>
+          <li>
+            The ribbon under each Gate shows what it means for you: <b>OPEN</b> (usable now),{" "}
+            <b>CUT OFF</b> (yours, but the route is broken), <b>CLOSED</b> (your own region's) or{" "}
+            <b>IN REACH</b> (next to your connected land).
+          </li>
+        </ul>
+      </section>
+      <section>
         <h3>PACTs</h3>
         <ul>
           <li>
-            <b>Joint Strike:</b> propose to one player against one enemy territory of a third player (never
-            the CORE). If accepted, both of you must place your own ATTACK on it, and your forces combine. On
-            a capture the proposer takes it and the partner gains +2 Influence. If one of you doesn't attack,
-            nothing combines and everyone sees it. The same pair can't strike together two turns in a row.
+            <b>Pincer:</b> only the two players either side of a rival in the seating ring can form one,
+            against one of that rival's territories (never a Home Base, the CORE or neutral land), and each
+            needs their own territory next to it with troops. You agree who leads when it is accepted. Both
+            place an ATTACK on it from their own land, using one order each, and the forces combine into one
+            side. On a capture the lead takes the territory and the supporter gains +2 Influence; both count it
+            for missions. If either half is missing, the other fights alone with no reward. One Pincer per
+            player per turn, never the same pair two turns in a row, and none in 2-player matches.
           </li>
           <li>
             <b>Truce:</b> no attacks between the two of you for this turn and the next. It isn't enforced:
             attacking your Truce partner is a public <b>Betrayal</b>, −2 Influence and a marker for 3 turns.
           </li>
           <li>
-            At most one accepted Joint Strike and one Truce per player per turn. A PACT never adds orders or
+            At most one accepted Pincer and one Truce per player per turn; a Truce partner can't use your Gates or troops. A PACT never adds orders or
             moves troops.
           </li>
         </ul>
@@ -335,14 +361,14 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
         <h3>Winning</h3>
         <ul>
           <li>
-            <b>CORE victory:</b> qualify (9 territories and an unbroken chain from your Home Base to a Gate),
-            take the CORE from your Gate (it opens to attack on turn 5), then keep it, your 9 territories and
-            your chain for 3 turn ends in a row. Hold 3/3 wins at once. If any condition breaks, Hold goes
-            back to 0.
+            <b>CORE victory:</b> qualify (9 territories, Gates included, and a captured Gate that isn't your own
+            region's, joined to your Home Base by your territory), attack the CORE from that Gate across its
+            bridge (it opens on turn 5), then keep the CORE and your qualification for 3 turn ends in a row.
+            Hold 3/3 wins at once. If any condition breaks, Hold goes back to 0.
           </li>
           <li>
             Otherwise, after the last turn, the most <b>Influence</b> wins: +1 per territory, +5 for holding
-            the CORE, +3 for your completed mission, +2 per Joint Strike you joined as the partner that
+            the CORE, +3 for your completed mission, +2 per Pincer you joined as the supporter that
             captured its target, −2 per betrayal. Ties go to more territories, then more troops, then a shared
             win.
           </li>

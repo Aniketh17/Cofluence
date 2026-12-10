@@ -74,13 +74,13 @@ export const MISSIONS: Record<MissionId, MissionDef> = {
   vanguard: {
     name: "Vanguard",
     category: "core",
-    text: "Be qualified for a CORE assault at the end of any turn.",
+    text: "End any turn qualified for a CORE assault: 9 territories and a usable Gate joined to your Home Base.",
     target: 1,
   },
   diplomat: {
     name: "Diplomat",
     category: "pact",
-    text: "Complete a successful Joint Strike.",
+    text: "Complete a successful Pincer, as lead or supporter.",
     target: 1,
   },
 };

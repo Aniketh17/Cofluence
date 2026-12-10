@@ -2,7 +2,7 @@
  * Fixed example board states for the Board Lab prototype. They are static snapshots for
  * previewing the map; nothing here plays or makes decisions.
  */
-import { getLayout, type BoardLayout } from "../../domain/hex/layout.ts";
+import { getLayout, routeTo, usableGatesByDistance, type BoardLayout } from "../../domain/hex/layout.ts";
 import { walkDistances } from "../../domain/hex/fairness.ts";
 import type { Territory } from "../../domain/conquest/targets.ts";
 
@@ -43,19 +43,12 @@ function exclusiveRegions(layout: BoardLayout) {
   });
 }
 
+/** The route from a seat's Home Base to its nearest usable Gate (never its own region's). */
 function pathHomeToGate(layout: BoardLayout, seat: number): number[] {
-  const fromHome = walkDistances(layout, layout.homes[seat]!);
-  const path = [layout.gates[seat]!];
-  while (path[path.length - 1] !== layout.homes[seat]) {
-    const cur = path[path.length - 1]!;
-    const next = layout.adjacency[cur]!.find(
-      (n) => n !== layout.coreId && fromHome[n] === fromHome[cur]! - 1,
-    );
-    if (next === undefined) break;
-    path.push(next);
-  }
-  return path;
+  return routeTo(layout, seat, entryGate(layout, seat));
 }
+
+const entryGate = (layout: BoardLayout, seat: number): number => usableGatesByDistance(layout, seat)[0]!;
 
 export function buildScenario(players: number, id: ScenarioId): Scenario {
   const layout = getLayout(players);
@@ -66,6 +59,11 @@ export function buildScenario(players: number, id: ScenarioId): Scenario {
 
   if (id === "opening") {
     layout.homes.forEach((h, s) => (territories[h] = { owner: s, troops: 4 }));
+    // Each seat starts with its own region's Gate (G-3); Free Gates stay neutral.
+    layout.gates.forEach((g, i) => {
+      const origin = layout.gateOrigin[i];
+      if (origin !== null && origin !== undefined) territories[g] = { owner: origin, troops: 2 };
+    });
     return { layout, territories, fortified, coreHold };
   }
 
@@ -90,7 +88,7 @@ export function buildScenario(players: number, id: ScenarioId): Scenario {
     if (territories.filter((x, i) => x.owner === lead && i !== layout.coreId).length >= 10) break;
     territories[t.id] = { owner: lead, troops: h3(t.id) };
   }
-  territories[layout.gates[lead]!] = { owner: lead, troops: 8 };
+  territories[entryGate(layout, lead)] = { owner: lead, troops: 8 };
 
   // Seat 0 fortified two territories; a few borders already show shields in this snapshot.
   const seat0 = layout.tiles.filter((t) => territories[t.id]!.owner === 0 && t.kind === "land");
