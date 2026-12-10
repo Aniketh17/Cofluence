@@ -40,7 +40,10 @@ export function Results({
     }
   }, [r]);
 
-  const layout = useMemo(() => (r ? orientLayout(getLayout(r.players), r.orientation) : null), [r]);
+  const layout = useMemo(
+    () => (r ? orientLayout(getLayout(r.players, r.boardVersion ?? 2), r.orientation) : null),
+    [r],
+  );
 
   if (!r || !layout) {
     return (

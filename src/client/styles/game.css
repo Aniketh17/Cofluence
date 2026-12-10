@@ -1189,3 +1189,32 @@
     animation: none;
   }
 }
+
+/* Pincer status: whether both partners have placed their ATTACK (§A7). */
+.pincer-status {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+  display: grid;
+  gap: 3px;
+  font-size: 0.8rem;
+}
+.pincer-status li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pincer-status .ok {
+  color: #2f7a3c;
+  font-weight: 700;
+}
+.pincer-status .wait {
+  color: #9a5b12;
+}
+.pact-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 6px 0;
+}

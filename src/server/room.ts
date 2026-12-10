@@ -1,8 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   COLOR_IDS,
-  EMBLEM_IDS,
   GRACE_MS,
+  factionEmblem,
   MATCH_CONFIGS,
   MAX_PLAYERS,
   MIN_PLAYERS,
@@ -23,6 +23,9 @@ import {
   setLocked,
   setOrder,
   standings,
+  pincerReadiness,
+  turnRing,
+  versionOf,
   withdrawPact,
   type GameState,
   type Result,
@@ -126,6 +129,14 @@ export class RoomObject extends DurableObject<Env> {
     const parsed = row ? (JSON.parse(row.v) as RoomState) : null;
     // A room stored by the old nine-node build can't be resumed by this one.
     this.state = parsed && parsed.v === 4 ? parsed : null;
+    // Members stored before the factions existed get a free faction (their match keeps its board).
+    if (this.state)
+      for (const m of this.state.members)
+        if (!COLOR_IDS.includes(m.color)) {
+          const used = this.state.members.filter((x) => x !== m && !x.departed).map((x) => x.color);
+          m.color = COLOR_IDS.find((c) => !used.includes(c)) ?? COLOR_IDS[0]!;
+          m.emblem = factionEmblem(m.color);
+        }
   }
   private save() {
     if (!this.state) return;
@@ -200,12 +211,11 @@ export class RoomObject extends DurableObject<Env> {
       return { ok: false, error: "ROOM_FULL", message: `That room is full (${MAX_PLAYERS} players).` };
     if (live.some((m) => m.name.toLowerCase() === input.name.toLowerCase()))
       return { ok: false, error: "NAME_TAKEN", message: "Someone in this room already has that name." };
+    // One unique faction per player (G-11); its emblem is fixed. A taken faction gets the first free one.
     const color = live.some((m) => m.color === input.color)
       ? COLOR_IDS.find((c) => !live.some((m) => m.color === c))!
       : input.color;
-    const emblem = live.some((m) => m.emblem === input.emblem)
-      ? EMBLEM_IDS.find((e) => !live.some((m) => m.emblem === e))!
-      : input.emblem;
+    const emblem = factionEmblem(color);
     const token = randomHex(32);
     const id = `p${randomHex(6)}`;
     const now = Date.now();
@@ -336,10 +346,8 @@ export class RoomObject extends DurableObject<Env> {
           if (others.some((x) => x.name.toLowerCase() === msg.name.toLowerCase()))
             r = { ok: false, error: "That name is taken." };
           else if (others.some((x) => x.color === msg.color))
-            r = { ok: false, error: "That colour is taken." };
-          else if (others.some((x) => x.emblem === msg.emblem))
-            r = { ok: false, error: "That emblem is taken." };
-          else Object.assign(m, { name: msg.name, color: msg.color, emblem: msg.emblem });
+            r = { ok: false, error: "That faction is taken." };
+          else Object.assign(m, { name: msg.name, color: msg.color, emblem: factionEmblem(msg.color) });
         }
         break;
       }
@@ -383,7 +391,7 @@ export class RoomObject extends DurableObject<Env> {
         const seat = this.seatOf(pid);
         r =
           s.match && seat >= 0
-            ? proposePact(s.match.game, seat, msg.kind, msg.to, msg.target)
+            ? proposePact(s.match.game, seat, msg.kind, msg.to, msg.target, msg.lead ?? undefined)
             : { ok: false, error: "No match." };
         break;
       }
@@ -699,6 +707,8 @@ export class RoomObject extends DurableObject<Env> {
     const mine = mySeat >= 0 ? g.missions[mySeat]! : null;
     return {
       players: g.players,
+      boardVersion: versionOf(g),
+      ring: turnRing(g),
       orientation: m.orientation ?? 0,
       event: currentEvent(g),
       nextEvent: nextEvent(g),
@@ -750,6 +760,7 @@ export class RoomObject extends DurableObject<Env> {
               pacts: {
                 proposals: g.pacts.proposals.filter((x) => x.from === mySeat || x.to === mySeat),
                 joint: g.pacts.joint.find((j) => j.proposer === mySeat || j.partner === mySeat) ?? null,
+                pincerReady: pincerReadiness(g, mySeat),
               },
             }
           : null,
@@ -761,6 +772,7 @@ export class RoomObject extends DurableObject<Env> {
     const g = m.game;
     return {
       players: g.players,
+      boardVersion: versionOf(g),
       orientation: m.orientation ?? 0,
       turnsPlayed: g.turn,
       totalTurns: g.totalTurns,

@@ -4,7 +4,7 @@
  * valid targets of each command on fixed example boards. No opponents, no simulation.
  */
 import { useMemo, useState } from "react";
-import { COLORS, type ColorId, type EmblemId } from "../../domain/constants.ts";
+import { COLORS, COLOR_IDS, type ColorId, type EmblemId } from "../../domain/constants.ts";
 import { MAX_PLAYERS, MIN_PLAYERS } from "../../domain/hex/layout.ts";
 import { measure } from "../../domain/hex/fairness.ts";
 import {
@@ -22,8 +22,8 @@ import { FACILITY_NAMES } from "../map/TileArt.tsx";
 import { SCENARIOS, buildScenario, type ScenarioId } from "./scenarios.ts";
 import "./lab.css";
 
-const SEAT_COLORS: ColorId[] = ["coral", "azure", "lime", "violet", "amber", "teal"];
-const SEAT_EMBLEMS: EmblemId[] = ["star", "wave", "leaf", "moon", "crown", "diamond"];
+const SEAT_COLORS: ColorId[] = [...COLOR_IDS];
+const SEAT_EMBLEMS: EmblemId[] = SEAT_COLORS.map((c) => COLORS[c].emblem);
 const SEATS: SeatStyle[] = SEAT_COLORS.map((c, i) => ({
   name: COLORS[c].name,
   color: COLORS[c].hex,

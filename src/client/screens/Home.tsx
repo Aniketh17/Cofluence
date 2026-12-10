@@ -14,10 +14,10 @@ import { sfx } from "../lib/sfx.ts";
 
 const DEMO_LAYOUT = getLayout(4);
 const DEMO_SEATS: SeatStyle[] = [
-  seatStyle({ name: "Coral", color: "coral", emblem: "star" }),
-  seatStyle({ name: "Azure", color: "azure", emblem: "bolt" }),
-  seatStyle({ name: "Lime", color: "lime", emblem: "leaf" }),
-  seatStyle({ name: "Violet", color: "violet", emblem: "moon" }),
+  seatStyle({ name: "Aquilae", color: "aquilae", emblem: "eagle" }),
+  seatStyle({ name: "Tritones", color: "tritones", emblem: "trident" }),
+  seatStyle({ name: "Serpentes", color: "serpentes", emblem: "serpent" }),
+  seatStyle({ name: "Leones", color: "leones", emblem: "lion" }),
 ];
 
 /** Attract mode: each faction's territory spreads outward from its Home Base, then the loop restarts. */

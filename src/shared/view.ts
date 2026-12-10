@@ -16,6 +16,7 @@ import type { JointStrike, TurnReport } from "../domain/conquest/resolve.ts";
 import type { MissionId } from "../domain/conquest/missions.ts";
 import type { PactProposal, PactReport, Truce } from "../domain/conquest/pacts.ts";
 import type { Territory } from "../domain/conquest/targets.ts";
+import type { BoardVersion } from "../domain/hex/layout.ts";
 import type { EventId } from "../domain/conquest/events.ts";
 
 export type PlayerId = string;
@@ -65,13 +66,22 @@ export interface MyMission {
 export interface MyPacts {
   /** Proposals the viewer sent or received that are still open. */
   proposals: PactProposal[];
-  /** The viewer's accepted Joint Strike this turn, if any. */
+  /** The viewer's accepted Pincer this turn, if any (its `lead` takes the target). */
   joint: JointStrike | null;
+  /**
+   * Pincer readiness, shared only between the two partners (§A7): whether each has a valid ATTACK
+   * order on the target right now. Never the troop count or any other order. Null without a Pincer.
+   */
+  pincerReady: { me: boolean; partner: boolean } | null;
 }
 
 export interface MatchView {
   /** Number of seats: selects the board layout. */
   players: number;
+  /** Board and rules version: 2 = Contested Gates; 1 = a match started before the redesign. */
+  boardVersion: BoardVersion;
+  /** Seats in this turn's seating ring (active when the turn began): Pincer eligibility (§A7). */
+  ring: boolean[];
   /** Which of the 12 rotations or mirrorings the map is drawn in (H-22; presentation only). */
   orientation: number;
   /** This turn's public event (SPEC §12), or null. The rest of the deck is never sent. */
@@ -131,6 +141,7 @@ export interface StandingView {
 
 export interface MatchResults {
   players: number;
+  boardVersion: BoardVersion;
   orientation: number;
   turnsPlayed: number;
   totalTurns: number;

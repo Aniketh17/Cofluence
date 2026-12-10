@@ -3,6 +3,7 @@
  * Every inbound message is parsed and validated here before it reaches game logic.
  */
 import {
+  COLORS,
   COLOR_IDS,
   EMBLEM_IDS,
   MATCH_CONFIGS,
@@ -16,8 +17,10 @@ import { ORDER_SLOTS, parseOrder, type Order } from "../domain/conquest/orders.t
 import type { PactKind } from "../domain/conquest/pacts.ts";
 import type { MatchResults, PlayerId, RoomView } from "./view.ts";
 
-/** v2: hex conquest. A v1 (nine-node) client is refused rather than misunderstood. */
-export const PROTOCOL_VERSION = 2;
+/**
+ * v3: Contested Gates (factions, Pincer lead). Older clients are refused rather than misunderstood.
+ */
+export const PROTOCOL_VERSION = 3;
 
 export type ClientCommand =
   | { t: "auth"; token: string }
@@ -31,8 +34,11 @@ export type ClientCommand =
   | { t: "lock"; locked: boolean }
   /** Choose one of the two dealt missions (0 or 1). */
   | { t: "mission"; pick: number }
-  /** Propose a PACT to the player in seat `to`. A Joint Strike names its target. */
-  | { t: "pact"; kind: PactKind; to: number; target: number | null }
+  /**
+   * Propose a PACT to the player in seat `to`. A Pincer ("joint") names its target and its lead
+   * (proposer or partner; null = the proposer).
+   */
+  | { t: "pact"; kind: PactKind; to: number; target: number | null; lead: number | null }
   | { t: "pactAnswer"; id: number; accept: boolean }
   | { t: "pactWithdraw"; id: number }
   | { t: "rematch"; yes: boolean }
@@ -87,8 +93,9 @@ export function parseClientMessage(raw: unknown): ClientEnvelope | null {
       return isStr(o.token, 128) ? { ...env, t: "auth", token: o.token } : null;
     case "identity": {
       const name = cleanName(o.name);
-      return name && isColor(o.color) && isEmblem(o.emblem)
-        ? { ...env, t: "identity", name, color: o.color, emblem: o.emblem }
+      // A faction's emblem is fixed: the emblem sent is ignored and the faction's own is used.
+      return name && isColor(o.color)
+        ? { ...env, t: "identity", name, color: o.color, emblem: COLORS[o.color].emblem }
         : null;
     }
     case "ready":
@@ -123,8 +130,16 @@ export function parseClientMessage(raw: unknown): ClientEnvelope | null {
       const kind = o.kind === "joint" || o.kind === "truce" ? o.kind : null;
       const target =
         o.target === null || o.target === undefined ? null : isSmallInt(o.target) ? o.target : -1;
-      return kind && isSmallInt(o.to) && target !== -1
-        ? { ...env, t: "pact", kind, to: o.to, target: kind === "joint" ? target : null }
+      const lead = o.lead === null || o.lead === undefined ? null : isSmallInt(o.lead, 16) ? o.lead : -1;
+      return kind && isSmallInt(o.to) && target !== -1 && lead !== -1
+        ? {
+            ...env,
+            t: "pact",
+            kind,
+            to: o.to,
+            target: kind === "joint" ? target : null,
+            lead: kind === "joint" ? lead : null,
+          }
         : null;
     }
     case "pactAnswer":

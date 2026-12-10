@@ -1,11 +1,5 @@
-import {
-  cleanName,
-  isColor,
-  isEmblem,
-  isRoomCode,
-  type IdentityInput,
-  type JoinResponse,
-} from "../shared/protocol.ts";
+import { cleanName, isColor, isRoomCode, type IdentityInput, type JoinResponse } from "../shared/protocol.ts";
+import { factionEmblem } from "../domain/constants.ts";
 import { registryStub, roomStub, timeScale, type Env } from "./env.ts";
 
 export { RoomObject } from "./room.ts";
@@ -25,8 +19,8 @@ async function readIdentity(req: Request): Promise<IdentityInput | null> {
   try {
     const b = (await req.json()) as Record<string, unknown>;
     const name = cleanName(b.name);
-    if (!name || !isColor(b.color) || !isEmblem(b.emblem)) return null;
-    return { name, color: b.color, emblem: b.emblem };
+    if (!name || !isColor(b.color)) return null;
+    return { name, color: b.color, emblem: factionEmblem(b.color) };
   } catch {
     return null;
   }
@@ -64,8 +58,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   if (parts.length === 2 && req.method === "POST") {
     if (!sameOrigin(req)) return fail(403, "ORIGIN", "Cross-site request refused.");
     const identity = await readIdentity(req);
-    if (!identity)
-      return fail(400, "BAD_INPUT", "Please choose a name (1–16 characters), colour and emblem.");
+    if (!identity) return fail(400, "BAD_INPUT", "Please choose a name (1–16 characters) and a faction.");
     const created = await registry.createRoom();
     if (!created.ok)
       return fail(
@@ -107,8 +100,7 @@ async function handleApi(req: Request, env: Env, url: URL): Promise<Response> {
   if (parts[3] === "join" && req.method === "POST") {
     if (!sameOrigin(req)) return fail(403, "ORIGIN", "Cross-site request refused.");
     const identity = await readIdentity(req);
-    if (!identity)
-      return fail(400, "BAD_INPUT", "Please choose a name (1–16 characters), colour and emblem.");
+    if (!identity) return fail(400, "BAD_INPUT", "Please choose a name (1–16 characters) and a faction.");
     const reserved = await registry.reserveSeat(code);
     if (!reserved.ok) {
       if (reserved.error === "GLOBAL_CAP")

@@ -40,9 +40,9 @@ import "../play/play.css";
 import "./tutorial.css";
 
 const SEATS = [
-  seatStyle({ name: "You", color: "coral", emblem: "star" }),
-  seatStyle({ name: "Ally", color: "azure", emblem: "bolt" }),
-  seatStyle({ name: "Rival", color: "violet", emblem: "moon" }),
+  seatStyle({ name: "You", color: "aquilae", emblem: "eagle" }),
+  seatStyle({ name: "Ally", color: "tritones", emblem: "trident" }),
+  seatStyle({ name: "Rival", color: "leones", emblem: "lion" }),
 ];
 const ICON: Record<OrderKind, typeof Flag> = {
   conquer: Flag,

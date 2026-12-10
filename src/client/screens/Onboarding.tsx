@@ -24,8 +24,8 @@ const KEY = "confluence.onboarded.v2";
 export const onboardingSeen = () => localStorage.getItem(KEY) === "1";
 
 const DEMO_SEATS = [
-  seatStyle({ name: "You", color: "coral", emblem: "star" }),
-  seatStyle({ name: "Rival", color: "azure", emblem: "bolt" }),
+  seatStyle({ name: "You", color: "aquilae", emblem: "eagle" }),
+  seatStyle({ name: "Rival", color: "tritones", emblem: "trident" }),
 ];
 
 const SLIDES = [

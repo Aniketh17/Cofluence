@@ -88,6 +88,12 @@ export function MissionCard({ m, send }: { m: MatchView; send: (c: ClientCommand
   );
 }
 
+/** A tile's hex coordinates as drawn on this player's map, e.g. "(2, −1)". */
+export const coords = (layout: BoardLayout, id: number) => {
+  const h = layout.tiles[id]?.hex;
+  return h ? `(${h.q}, ${h.r})`.replace(/-/g, "−") : "";
+};
+
 export function PactPanel({
   m,
   layout,
@@ -102,25 +108,33 @@ export function PactPanel({
   send: (c: ClientCommand) => void;
   /** Planning, active and not locked. */
   editable: boolean;
-  /** Partner seat while the player is choosing a Joint Strike target on the map. */
+  /** Partner seat while the player is choosing a Pincer target on the map. */
   picking: number | null;
-  onPickTarget: (partner: number | null) => void;
-  /** Start an ATTACK on the Joint Strike target. */
+  onPickTarget: (partner: number | null, lead?: number) => void;
+  /** Start an ATTACK on the Pincer target. */
   onAttack: (target: number) => void;
 }) {
   const me = m.me;
   const [partner, setPartner] = useState<number | null>(null);
+  const [partnerLeads, setPartnerLeads] = useState(false);
   if (!me || m.seats[me.seat]?.status !== "active") return null;
   const mySeat = me.seat;
   const name = (s: number) => m.seats[s]?.name ?? "?";
-  const tile = (id: number) => tileName(layout, id, m.seats);
+  const tile = (id: number) => `${tileName(layout, id, m.seats)} ${coords(layout, id)}`;
   const others = m.seats.filter((s) => s.seat !== mySeat && s.status === "active");
-  const canJoint = m.seats.filter((s) => s.status === "active").length >= 3;
+  const ring = m.ring ?? m.seats.map((s) => s.status === "active");
+  const canPincer =
+    ring.filter(Boolean).length >= 3 && m.seats.filter((s) => s.status === "active").length >= 3;
   const incoming = me.pacts.proposals.filter((p) => p.to === mySeat);
   const outgoing = me.pacts.proposals.filter((p) => p.from === mySeat);
   const joint = me.pacts.joint;
+  const ready = me.pacts.pincerReady;
   const myTruces = m.truces.filter((t) => t.a === mySeat || t.b === mySeat);
   const planning = m.phase === "planning";
+  /** Own territories next to a target that could attack it: the actual source tiles. */
+  const sourcesOf = (seat: number, target: number) =>
+    layout.adjacency[target]!.filter((n) => m.territories[n]!.owner === seat && m.territories[n]!.troops > 1);
+  const leadOf = (j: { proposer: number; lead?: number }) => j.lead ?? j.proposer;
 
   return (
     <section className="card pact-card">
@@ -128,22 +142,52 @@ export function PactPanel({
         <Handshake size={16} /> PACTs
       </h3>
 
-      {joint && (
-        <div className="pact-joint" role="status">
-          <p className="small">
-            <b>Joint Strike</b> with {name(joint.proposer === mySeat ? joint.partner : joint.proposer)} on{" "}
-            <b>{tile(joint.target)}</b>. Both of you must place an ATTACK on it; your forces combine.{" "}
-            {joint.proposer === mySeat
-              ? "You take the territory if it falls."
-              : `${name(joint.proposer)} takes it; you gain +2 Influence if it falls.`}
-          </p>
-          {editable && (
-            <button type="button" className="btn btn--sm btn--ghost" onClick={() => onAttack(joint.target)}>
-              <Swords size={14} /> Attack the target
-            </button>
-          )}
-        </div>
-      )}
+      {joint &&
+        (() => {
+          const other = joint.proposer === mySeat ? joint.partner : joint.proposer;
+          const lead = leadOf(joint);
+          const mine = sourcesOf(mySeat, joint.target);
+          const theirs = sourcesOf(other, joint.target);
+          return (
+            <div className="pact-joint" role="status">
+              <p className="small">
+                <b>Pincer</b> with {name(other)} on <b>{tile(joint.target)}</b>.{" "}
+                {lead === mySeat
+                  ? "You lead: you take the territory if it falls."
+                  : `${name(lead)} leads and takes it; you gain +2 Influence if it falls.`}
+              </p>
+              <p className="tiny">
+                Your sources: {mine.length ? mine.map((x) => coords(layout, x)).join(", ") : "none"} ·{" "}
+                {name(other)}'s: {theirs.length ? theirs.map((x) => coords(layout, x)).join(", ") : "none"}
+              </p>
+              {ready && (
+                <ul className="pincer-status" aria-label="Pincer orders">
+                  <li className={ready.me ? "ok" : "wait"}>
+                    {ready.me ? <Check size={13} /> : <X size={13} />} You:{" "}
+                    {ready.me ? "ATTACK placed" : "no ATTACK on the target yet"}
+                  </li>
+                  <li className={ready.partner ? "ok" : "wait"}>
+                    {ready.partner ? <Check size={13} /> : <X size={13} />} {name(other)}:{" "}
+                    {ready.partner ? "ATTACK placed" : "no ATTACK on the target yet"}
+                  </li>
+                </ul>
+              )}
+              <p className="muted tiny">
+                Your forces combine only if both ATTACKs are valid when the turn resolves. Otherwise each
+                attacks alone, with no bonus.
+              </p>
+              {editable && !ready?.me && (
+                <button
+                  type="button"
+                  className="btn btn--sm btn--ghost"
+                  onClick={() => onAttack(joint.target)}
+                >
+                  <Swords size={14} /> Attack the target
+                </button>
+              )}
+            </div>
+          );
+        })()}
 
       {incoming.map((p) => (
         <div key={p.id} className="pact-offer" role="alert">
@@ -151,16 +195,18 @@ export function PactPanel({
             {p.kind === "truce" ? (
               <>
                 <b>{name(p.from)}</b> proposes a <b>Truce</b> for this turn and the next: no attacks between
-                you. It is not enforced, but breaking it is a public Betrayal (−2 Influence).
+                you. It is not enforced, but breaking it is a public Betrayal (−2 Influence). It gives no
+                access to each other's Gates.
               </>
             ) : (
               <>
-                <b>{name(p.from)}</b> proposes a <b>Joint Strike</b> on <b>{tile(p.target!)}</b> (
+                <b>{name(p.from)}</b> proposes a <b>Pincer</b> on <b>{tile(p.target!)}</b> (
                 {name(m.territories[p.target!]!.owner ?? -1)}). If you accept, you both place an ATTACK on it
-                and your forces combine; {name(p.from)} takes it and you gain +2 Influence.
-                {!layout.adjacency[p.target!]!.some((n) => m.territories[n]!.owner === mySeat) && (
-                  <b> You have no territory next to it.</b>
-                )}
+                and your forces combine.{" "}
+                {(p.lead ?? p.from) === mySeat
+                  ? "You lead: you take it, and they gain +2 Influence."
+                  : `${name(p.from)} leads and takes it; you gain +2 Influence.`}
+                {sourcesOf(mySeat, p.target!).length === 0 && <b> You have no territory next to it.</b>}
               </>
             )}
           </p>
@@ -188,7 +234,10 @@ export function PactPanel({
       {outgoing.map((p) => (
         <div key={p.id} className="pact-out">
           <span className="small">
-            Waiting for {name(p.to)}: {p.kind === "truce" ? "Truce" : `Joint Strike on ${tile(p.target!)}`}
+            Waiting for {name(p.to)}:{" "}
+            {p.kind === "truce"
+              ? "Truce"
+              : `Pincer on ${tile(p.target!)}, ${(p.lead ?? p.from) === mySeat ? "you lead" : `${name(p.to)} leads`}`}
           </span>
           {planning && (
             <button
@@ -213,8 +262,8 @@ export function PactPanel({
       {picking !== null ? (
         <div className="pact-picking">
           <p className="small">
-            Tap the enemy territory to strike together with <b>{name(picking)}</b>. It must belong to a third
-            player, and you must be able to attack it.
+            Tap the rival territory to strike together with <b>{name(picking)}</b>. Its owner must have you
+            both as seating neighbours, and you both need a territory next to it.
           </p>
           <button type="button" className="btn btn--sm btn--ghost" onClick={() => onPickTarget(null)}>
             Cancel
@@ -239,13 +288,26 @@ export function PactPanel({
                 </option>
               ))}
             </select>
+            {canPincer && partner !== null && (
+              <div className="pact-lead" role="radiogroup" aria-label="Who leads the Pincer">
+                <span className="tiny muted">Pincer lead (takes the territory):</span>
+                <label className="tiny">
+                  <input type="radio" checked={!partnerLeads} onChange={() => setPartnerLeads(false)} /> You
+                </label>
+                <label className="tiny">
+                  <input type="radio" checked={partnerLeads} onChange={() => setPartnerLeads(true)} />{" "}
+                  {name(partner)}
+                </label>
+              </div>
+            )}
             <div className="row-gap">
               <button
                 type="button"
                 className="btn btn--sm btn--ghost"
                 disabled={partner === null}
                 onClick={() =>
-                  partner !== null && send({ t: "pact", kind: "truce", to: partner, target: null })
+                  partner !== null &&
+                  send({ t: "pact", kind: "truce", to: partner, target: null, lead: null })
                 }
               >
                 <Handshake size={14} /> Truce ({TRUCE_TURNS} turns)
@@ -253,19 +315,20 @@ export function PactPanel({
               <button
                 type="button"
                 className="btn btn--sm btn--ghost"
-                disabled={partner === null || !canJoint || joint !== null}
-                title={!canJoint ? "A Joint Strike needs a third player to target" : undefined}
-                onClick={() => partner !== null && onPickTarget(partner)}
+                disabled={partner === null || !canPincer || joint !== null}
+                title={!canPincer ? "A Pincer needs at least three players" : undefined}
+                onClick={() => partner !== null && onPickTarget(partner, partnerLeads ? partner : mySeat)}
               >
-                <Swords size={14} /> Joint Strike…
+                <Swords size={14} /> Pincer…
               </button>
             </div>
           </div>
         )
       )}
       <p className="muted tiny">
-        PACTs never add orders or move troops. A Joint Strike can't target the CORE, and the same pair can't
-        strike together two turns in a row.
+        PACTs never add orders or move troops. A Pincer is formed by the target owner's two seating
+        neighbours; it can't target the CORE, a Home Base or neutral land, and the same pair can't strike
+        together two turns in a row.
       </p>
     </section>
   );

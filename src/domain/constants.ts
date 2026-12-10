@@ -23,34 +23,80 @@ export const ROOM_IDLE_EXPIRY_MS = 15 * 60_000;
 export type FacilityKind =
   "skyline" | "solar" | "signal" | "hydro" | "foundry" | "dome" | "depot" | "maglev" | "core";
 
-/** Faction identity: cosmetic only. Colours were chosen for distinctness on light backgrounds. */
-export type ColorId = "coral" | "amber" | "lime" | "teal" | "azure" | "indigo" | "violet" | "rose";
-export const COLORS: Record<ColorId, { name: string; hex: string; deep: string; soft: string }> = {
-  coral: { name: "Coral", hex: "#ff6b4a", deep: "#d9452a", soft: "#ffe1d9" },
-  amber: { name: "Amber", hex: "#ffb020", deep: "#c97d00", soft: "#fff0cc" },
-  lime: { name: "Lime", hex: "#5cc72e", deep: "#3a9116", soft: "#e2f7d6" },
-  teal: { name: "Teal", hex: "#14b8a6", deep: "#0b8478", soft: "#d2f5f0" },
-  azure: { name: "Azure", hex: "#2f8bff", deep: "#1563d6", soft: "#dbeaff" },
-  indigo: { name: "Indigo", hex: "#5b5bf0", deep: "#3b39c4", soft: "#e2e2ff" },
-  violet: { name: "Violet", hex: "#b45cf0", deep: "#8a34c6", soft: "#f1e0ff" },
-  rose: { name: "Rose", hex: "#f2479a", deep: "#c4256f", soft: "#ffdcec" },
+/**
+ * The six factions (GATE_REDESIGN.md §E3, decision G-11): cosmetic only, no gameplay effect. Each
+ * player picks one unique faction in the lobby; its emblem is fixed. Internally a faction is still
+ * called a "colour" (ColorId) and its emblem an EmblemId, so every view keeps working unchanged.
+ * Fictional names and generic heraldic animals only.
+ */
+export type ColorId = "aquilae" | "solaris" | "serpentes" | "tritones" | "leones" | "noctuae";
+export type EmblemId = "eagle" | "sun" | "serpent" | "trident" | "lion" | "owl";
+export interface Faction {
+  name: string;
+  /** The standard's cloth. */
+  hex: string;
+  /** Darker shade: cliff sides, outlines, banner folds. */
+  deep: string;
+  /** Light tint: owned territory. */
+  soft: string;
+  emblem: EmblemId;
+  /** A short motto shown in the lobby. */
+  motto: string;
+}
+export const COLORS: Record<ColorId, Faction> = {
+  aquilae: {
+    name: "Aquilae",
+    hex: "#6a3fa6",
+    deep: "#3f2468",
+    soft: "#d9ccf0",
+    emblem: "eagle",
+    motto: "Eyes on the summit",
+  },
+  solaris: {
+    name: "Solaris",
+    hex: "#d9a520",
+    deep: "#8a6410",
+    soft: "#f7e6b4",
+    emblem: "sun",
+    motto: "Light every road",
+  },
+  serpentes: {
+    name: "Serpentes",
+    hex: "#2f8a4e",
+    deep: "#195131",
+    soft: "#c9e9cf",
+    emblem: "serpent",
+    motto: "Patience wins",
+  },
+  tritones: {
+    name: "Tritones",
+    hex: "#2160c4",
+    deep: "#123a7a",
+    soft: "#cfdef7",
+    emblem: "trident",
+    motto: "The tide decides",
+  },
+  leones: {
+    name: "Leones",
+    hex: "#c23a2b",
+    deep: "#7a1f16",
+    soft: "#f6d0ca",
+    emblem: "lion",
+    motto: "Hold the line",
+  },
+  noctuae: {
+    name: "Noctuae",
+    hex: "#178a8c",
+    deep: "#0c5153",
+    soft: "#c6ebea",
+    emblem: "owl",
+    motto: "See it first",
+  },
 };
 export const COLOR_IDS = Object.keys(COLORS) as ColorId[];
-
-export type EmblemId =
-  "star" | "bolt" | "leaf" | "wave" | "crown" | "gear" | "flame" | "diamond" | "moon" | "eye";
-export const EMBLEM_IDS: EmblemId[] = [
-  "star",
-  "bolt",
-  "leaf",
-  "wave",
-  "crown",
-  "gear",
-  "flame",
-  "diamond",
-  "moon",
-  "eye",
-];
+export const EMBLEM_IDS: EmblemId[] = COLOR_IDS.map((c) => COLORS[c].emblem);
+export const FACTION_IDS = COLOR_IDS;
+export const factionEmblem = (c: ColorId): EmblemId => COLORS[c].emblem;
 
 /** Predefined quick messages (no free text). */
 export const QUICK_MESSAGES = [

@@ -10,7 +10,7 @@ import type { EmblemId } from "../../domain/constants.ts";
 import { add, hexKey } from "../../domain/hex/coords.ts";
 import type { BoardLayout, BoardTile } from "../../domain/hex/layout.ts";
 import type { Territory } from "../../domain/conquest/targets.ts";
-import { EMBLEM_PATHS } from "../components/Emblem.tsx";
+import { EmblemShape } from "../components/Emblem.tsx";
 import { FacilityDefs } from "../board/Facility.tsx";
 import { shade } from "../board/iso.tsx";
 import {
@@ -773,7 +773,9 @@ function Banner({ seat }: { seat: SeatStyle }) {
         stroke={seat.deep}
         strokeWidth={0.8}
       />
-      <path d={EMBLEM_PATHS[seat.emblem]} transform="translate(3.2 -24.6) scale(0.38)" fill="#ffffff" />
+      <g transform="translate(7.76 -20.04)">
+        <EmblemShape emblem={seat.emblem} size={9.1} color="#ffffff" />
+      </g>
     </g>
   );
 }

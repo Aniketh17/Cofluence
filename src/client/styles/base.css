@@ -526,3 +526,60 @@ p {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Faction picker (G-11): six banners, each with its emblem. */
+.factions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.faction {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  min-height: 92px;
+  padding: 10px 6px 8px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf6, var(--fs));
+  color: var(--fd);
+  box-shadow: 0 4px 12px -6px rgba(60, 40, 10, 0.35);
+  transition:
+    transform 0.2s var(--spring),
+    border-color 0.2s;
+}
+.faction:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+.faction[aria-checked="true"] {
+  border-color: var(--fc);
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 5px #c9a44a;
+}
+.faction:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.faction__flag {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 46px;
+  background: linear-gradient(160deg, var(--fc), var(--fd));
+  clip-path: polygon(0 0, 100% 0, 100% 82%, 50% 100%, 0 82%);
+  box-shadow: inset 0 0 0 2px #e2c472;
+}
+.faction__name {
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+.faction__motto {
+  font-size: 0.72rem;
+  opacity: 0.8;
+}
+@media (max-width: 420px) {
+  .factions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

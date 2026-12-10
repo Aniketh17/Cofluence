@@ -98,7 +98,7 @@ async function post(path: string, body: unknown) {
 }
 
 const boardOf = (v: RoomView): BoardState => ({
-  layout: getLayout(v.match!.players),
+  layout: getLayout(v.match!.players, v.match!.boardVersion),
   territories: v.match!.territories,
   turn: v.match!.turn,
   event: v.match!.event,
@@ -193,6 +193,13 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
       return t.owner === c.seatNo && t.troops === 4;
     }),
     "every player starts on their Home Base with 4 troops",
+  );
+  ok(
+    clients.every((c) => {
+      const t = c.view!.match!.territories[layout.gates[c.seatNo]!]!;
+      return t.owner === c.seatNo && t.troops === 2 && c.view!.match!.boardVersion === 2;
+    }) && layout.gates.slice(n).every((g) => clients[0]!.view!.match!.territories[g]!.owner === null),
+    "every player also starts with their own Gate (2 troops); Free Gates start neutral",
   );
 
   // ── Turn 1: placement, privacy, locking, refused edits, early resolution ─────────────────────
@@ -613,7 +620,7 @@ async function diplomacyMatch(n: number) {
   // ── PACTs: a Truce proposal is private to the two players, its acceptance public ─────────────
   if (n >= 3) {
     const rawBefore = c3.raw.length;
-    a.send({ t: "pact", kind: "truce", to: b.seatNo, target: null });
+    a.send({ t: "pact", kind: "truce", to: b.seatNo, target: null, lead: null });
     await b.until((v) => v.match!.me!.pacts.proposals.some((p) => p.to === b.seatNo), 3000, "truce offer");
     await sleep(200);
     ok(a.view!.match!.me!.pacts.proposals.length === 1, "the proposer sees their open proposal");
@@ -630,23 +637,38 @@ async function diplomacyMatch(n: number) {
       [t.a, t.b].sort().join() === [a.seatNo, b.seatNo].sort().join() && t.until === t.from + 1,
       "an accepted Truce is public to everyone and lasts 2 turns",
     );
-    a.send({ t: "pact", kind: "truce", to: c3.seatNo, target: null });
+    a.send({ t: "pact", kind: "truce", to: c3.seatNo, target: null, lead: null });
     await sleep(250);
     ok(a.errors.at(-1) === "You already made a Truce this turn.", "one Truce per player per turn");
     const L = getLayout(n);
-    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: L.coreId });
+    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: L.coreId, lead: null });
+    await sleep(250);
+    ok(a.errors.at(-1) === "A Pincer can never target the CORE.", "a Pincer on the CORE is refused");
+    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: L.homes[c3.seatNo], lead: null });
+    await sleep(250);
+    ok(a.errors.at(-1) === "Home Bases can never be attacked.", "a Pincer on a Home Base is refused");
+    const gateC = L.gates[c3.seatNo]!;
+    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: gateC, lead: c3.seatNo });
+    await sleep(250);
+    ok(a.errors.at(-1) === "The lead must be one of the two partners.", "a Pincer's lead must be a partner");
+    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: gateC, lead: b.seatNo });
+    await sleep(250);
+    const ringOf = (seat: number) => [(seat + n - 1) % n, (seat + 1) % n];
+    const neighbours = ringOf(c3.seatNo).includes(a.seatNo) && ringOf(c3.seatNo).includes(b.seatNo);
+    ok(
+      a.errors.at(-1) ===
+        (neighbours
+          ? "You need your own territory next to the target, with troops to send."
+          : "Only the target owner's two neighbours in the seating ring can form a Pincer against it."),
+      "the server checks the seating ring and the real adjacency of a Pincer",
+    );
+  } else {
+    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: getLayout(2).gates[b.seatNo], lead: null });
     await sleep(250);
     ok(
-      a.errors.at(-1) === "A Joint Strike can never target the CORE.",
-      "a Joint Strike on the CORE is refused",
+      a.errors.at(-1) === "A Pincer needs at least three players in the match.",
+      "a 2-player game has no Pincer",
     );
-    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: L.homes[c3.seatNo] });
-    await sleep(250);
-    ok(a.errors.at(-1) === "Home Bases can never be attacked.", "a Joint Strike on a Home Base is refused");
-  } else {
-    a.send({ t: "pact", kind: "joint", to: b.seatNo, target: getLayout(2).homes[b.seatNo] });
-    await sleep(250);
-    ok(!!a.errors.at(-1), "a 2-player game has no Joint Strike");
   }
 
   // ── end of turn 1: whoever didn't choose keeps the first mission; proposals expire ───────────

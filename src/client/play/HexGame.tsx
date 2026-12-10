@@ -94,7 +94,10 @@ export function HexGame({
   onLeave: () => void;
 }) {
   const m = view.match!;
-  const layout = useMemo(() => orientLayout(getLayout(m.players), m.orientation), [m.players, m.orientation]);
+  const layout = useMemo(
+    () => orientLayout(getLayout(m.players, m.boardVersion ?? 2), m.orientation),
+    [m.players, m.orientation, m.boardVersion],
+  );
   const board: BoardState = useMemo(
     () => ({ layout, territories: m.territories, turn: m.turn, event: m.event }),
     [layout, m.territories, m.turn, m.event],
@@ -115,6 +118,8 @@ export function HexGame({
   const [confirmLeave, setConfirmLeave] = useState(false);
   /** Partner seat while choosing a Joint Strike target on the map. */
   const [pactPick, setPactPick] = useState<number | null>(null);
+  /** The Pincer lead chosen in the PACT panel (the proposer by default, G-7). */
+  const [pactLead, setPactLead] = useState<number | null>(null);
   /** Why the last tapped territory can't take the chosen command (H-14: always explain a refusal). */
   const [refusal, setRefusal] = useState<string | null>(null);
   useEffect(() => setRefusal(null), [draft?.kind, draft?.from, draft?.to, slot]);
@@ -199,12 +204,13 @@ export function HexGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.kind, draft?.from, board, mySeat, slots, slot, editable]);
 
-  /** Valid Joint Strike targets while picking one, from the rules the server checks (SPEC §10). */
+  /** Valid Pincer targets while picking one, from the rules the server checks (§A7). */
   const pactCtx = () => ({
     board,
     turn: m.turn,
     players: m.players,
     active: m.seats.map((x) => x.status === "active"),
+    ring: m.ring ?? m.seats.map((x) => x.status === "active"),
   });
   const pactTargets = useMemo(() => {
     if (pactPick === null || mySeat === null || !editable) return null;
@@ -298,7 +304,7 @@ export function HexGame({
         return;
       }
       sfx.play("select");
-      send({ t: "pact", kind: "joint", to: pactPick, target: id });
+      send({ t: "pact", kind: "joint", to: pactPick, target: id, lead: pactLead ?? mySeat });
       setPactPick(null);
       setRefusal(null);
       return;
@@ -519,7 +525,7 @@ export function HexGame({
           />
           {pactPick !== null && editable && (
             <div className="play-hint">
-              Tap a highlighted enemy territory to strike together with {m.seats[pactPick]?.name}.
+              Tap a highlighted rival territory to strike together with {m.seats[pactPick]?.name}.
               {pactTargets && pactTargets.size === 0 && <b> No territory qualifies right now.</b>}
               {refusal && (
                 <span className="play-hint__why" role="alert">
@@ -681,10 +687,11 @@ export function HexGame({
             send={send}
             editable={editable}
             picking={pactPick}
-            onPickTarget={(p) => {
+            onPickTarget={(p, lead) => {
               setDraft(null);
               setRefusal(null);
               setPactPick(p);
+              setPactLead(lead ?? null);
               if (p !== null) mapRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
             }}
             onAttack={attackTarget}

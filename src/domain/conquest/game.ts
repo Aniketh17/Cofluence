@@ -258,6 +258,20 @@ export function proposePact(
   return toResult(propose(g.pacts, pactCtx(g), seat, kind, to, target, lead));
 }
 
+/**
+ * Whether each partner of `seat`'s Pincer has a valid ATTACK on its target right now (§A7). Orders
+ * are checked when placed and the board doesn't change during planning, so a placed ATTACK on the
+ * target is a valid one. Shared only between the two partners; null without a Pincer.
+ */
+export function pincerReadiness(g: GameState, seat: number): { me: boolean; partner: boolean } | null {
+  const js = g.pacts.joint.find((j) => j.proposer === seat || j.partner === seat);
+  if (!js) return null;
+  const partner = js.proposer === seat ? js.partner : js.proposer;
+  const ready = (s: number) =>
+    !g.departed[s] && (g.orders[s] ?? []).some((o) => o?.kind === "attack" && o.to === js.target);
+  return { me: ready(seat), partner: ready(partner) };
+}
+
 /** Accept or decline a proposal addressed to this player, during planning. */
 export function answerPact(g: GameState, seat: number, id: number, accept: boolean): Result {
   const can = canPlan(g, seat);
