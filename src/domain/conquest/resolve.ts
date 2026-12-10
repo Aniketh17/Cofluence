@@ -39,10 +39,13 @@ export const RECOVERY_CAP = 8;
 export const RALLY_TROOPS = 3;
 export const RALLY_CAP = 8;
 
+/** An accepted Pincer PACT (formerly the Joint Strike). */
 export interface JointStrike {
   proposer: number;
   partner: number;
   target: number;
+  /** Who takes the territory: proposer or partner (G-7). Absent in older matches = the proposer. */
+  lead?: number;
 }
 
 export interface TurnInput {
@@ -51,12 +54,12 @@ export interface TurnInput {
   orders: readonly OrderSlots[];
   /** Seats still in the match. Departed seats' orders are ignored. */
   active: readonly boolean[];
-  /** Accepted Joint Strikes (Phase 4 supplies these; empty otherwise). */
+  /** Accepted Pincers. */
   jointStrikes?: readonly JointStrike[];
 }
 
 export interface BattleSide {
-  /** Seats on this side: one seat, or a Joint Strike pair (proposer first). */
+  /** Seats on this side: one seat, or a Pincer pair (its lead first). */
   seats: number[];
   /** Battle strength: the troops sent, plus or minus this turn's event modifier (never below 0). */
   strength: number;
@@ -230,11 +233,12 @@ export function resolveTurn(input: TurnInput): TurnResult {
   report.reinforcements.push(...delivered);
 
   // 4. departures
-  const joint = new Map<string, number>(); // `${seat}:${target}` -> side leader (the proposer)
+  const joint = new Map<string, number>(); // `${seat}:${target}` -> side leader (the Pincer's lead)
   for (const js of input.jointStrikes ?? []) {
     if (!input.active[js.proposer] || !input.active[js.partner] || js.target === layout.coreId) continue;
-    joint.set(`${js.partner}:${js.target}`, js.proposer);
-    joint.set(`${js.proposer}:${js.target}`, js.proposer);
+    const lead = js.lead === js.partner ? js.partner : js.proposer;
+    joint.set(`${js.partner}:${js.target}`, lead);
+    joint.set(`${js.proposer}:${js.target}`, lead);
   }
   const attacks = new Map<number, Map<number, BattleSide>>(); // target -> side leader -> side
   const conquers = new Map<number, { seat: number; from: number }[]>();
@@ -258,8 +262,9 @@ export function resolveTurn(input: TurnInput): TurnResult {
       list.push({ seat, from: order.from });
     }
   }
-  // A Joint Strike only combines if both partners actually attacked: a lone partner stays its own side.
-  // When both did, the proposer leads the side and takes the territory.
+  // A Pincer only combines if both partners' orders survived validation (atomic, G-6): a lone
+  // partner stays its own side. When both did, the lead heads the side and takes the territory.
+  // Event modifiers below apply once per side, so once to the combined Pincer.
   for (const sides of attacks.values()) {
     for (const [leader, side] of [...sides]) {
       if (side.seats.length === 1 && side.seats[0] !== leader) {

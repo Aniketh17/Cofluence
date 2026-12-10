@@ -3,7 +3,7 @@
  * Pure functions over a start-of-turn board. The server will use the same functions to validate
  * orders, so the highlights a player sees and what the server accepts can never disagree.
  */
-import type { BoardLayout } from "../hex/layout.ts";
+import { gateOriginOf, mayUseGate, type BoardLayout } from "../hex/layout.ts";
 import { conquerCostFor, reinforceRangeFor, type EventId } from "./events.ts";
 
 export const CORE_QUALIFY_TERRITORIES = 9;
@@ -57,28 +57,68 @@ export function connectedToHome(s: BoardState, seat: number): Set<number> {
   return seen;
 }
 
-/** Gates this seat owns that are joined to its Home Base by an unbroken chain of its territory. */
-export function connectedGates(s: BoardState, seat: number): number[] {
+/**
+ * Eligible Gates (GATE_REDESIGN.md §A2): Gates this seat owns, may use (never the Gate of its own
+ * original region; a Free Gate is usable by its controller), and has joined to its Home Base by
+ * an unbroken route of its own territory. On a legacy board, only the seat's own Gate qualifies.
+ */
+export function eligibleGates(s: BoardState, seat: number): number[] {
   const linked = connectedToHome(s, seat);
-  return s.layout.gates.filter((g) => linked.has(g));
+  return s.layout.gates.filter((g) => linked.has(g) && mayUseGate(s.layout, seat, g));
 }
+
+/** Former name of eligibleGates. */
+export const connectedGates = eligibleGates;
 
 export interface Qualification {
   territories: number;
   needed: number;
+  /** At least one eligible Gate (owned, usable, connected to the Home Base). */
   routeConnected: boolean;
+  /** The eligible Gates. */
+  gates: number[];
   qualified: boolean;
 }
 
+/** CORE qualification (§A3): 9+ territories (Gates count, the CORE doesn't) and an eligible Gate. */
 export function qualification(s: BoardState, seat: number): Qualification {
   const territories = territoryCount(s, seat);
-  const routeConnected = connectedGates(s, seat).length > 0;
+  const gates = eligibleGates(s, seat);
   return {
     territories,
     needed: CORE_QUALIFY_TERRITORIES,
-    routeConnected,
-    qualified: routeConnected && territories >= CORE_QUALIFY_TERRITORIES,
+    routeConnected: gates.length > 0,
+    gates,
+    qualified: gates.length > 0 && territories >= CORE_QUALIFY_TERRITORIES,
   };
+}
+
+/**
+ * Where a CORE ATTACK may start this turn (§A3): an eligible Gate with troops to send, across its
+ * own bridge. Empty before turn 5, without qualification, or when the seat already holds the CORE.
+ */
+export function coreAttackSources(s: BoardState, seat: number): number[] {
+  const core = s.layout.coreId;
+  if (!coreOpen(s) || s.territories[core]!.owner === seat) return [];
+  const q = qualification(s, seat);
+  if (!q.qualified) return [];
+  // Legacy boards: any own Gate next to the CORE with troops (the rule before the redesign).
+  if (s.layout.version === 1) return sourcesFor(s, seat, core);
+  return q.gates.filter((g) => available(s.territories[g]!) > 0);
+}
+
+/** Sources an ATTACK on `target` may come from: own neighbours with troops, or for the CORE, coreAttackSources. */
+export const attackSources = (s: BoardState, seat: number, target: number): number[] =>
+  target === s.layout.coreId ? coreAttackSources(s, seat) : sourcesFor(s, seat, target);
+
+/**
+ * Whether a step between two tiles crosses the bridge of the mover's own original Gate. That bridge
+ * is closed to its original faction in both directions (G-4). Never on a legacy board.
+ */
+export function crossesOwnBridge(s: BoardState, seat: number, a: number, b: number): boolean {
+  const core = s.layout.coreId;
+  if (s.layout.version === 1 || (a !== core && b !== core)) return false;
+  return gateOriginOf(s.layout, a === core ? b : a) === seat;
 }
 
 /** Own territories next to `target` that can pay for a CONQUER (any own neighbour under Land Rush). */
@@ -113,16 +153,12 @@ export function validTargets(s: BoardState, seat: number, command: Command, from
           conquerSources(s, seat, id).length > 0,
       );
     case "attack": {
-      const qualified = qualification(s, seat).qualified;
       return ids.filter((id) => {
         const t = s.territories[id]!;
         if (layout.tiles[id]!.kind === "home") return false; // Home Bases can never be attacked
         if (s.event === "lull" && layout.tiles[id]!.kind === "land") return false; // Lull: Gates and the CORE only
-        if (id === layout.coreId) {
-          if (!coreOpen(s) || !qualified || t.owner === seat) return false;
-          // The CORE is reached only across a bridge from a Gate the attacker owns.
-          return sourcesFor(s, seat, id).length > 0;
-        }
+        // The CORE is reached only across the bridge of an eligible Gate (§A3).
+        if (id === layout.coreId) return coreAttackSources(s, seat).length > 0;
         return t.owner !== null && t.owner !== seat && sourcesFor(s, seat, id).length > 0;
       });
     }
@@ -140,7 +176,8 @@ export function validTargets(s: BoardState, seat: number, command: Command, from
         return ids.filter((id) => owns(s, seat, id) && available(s.territories[id]!) > 0);
       }
       if (!owns(s, seat, from)) return [];
-      // Walk through own territory (bridges included, unless sealed) up to the range limit.
+      // Walk through own territory up to the range limit. Bridges count as steps, unless sealed;
+      // the bridge of the mover's own original Gate is always closed to them (G-4).
       const range = reinforceRangeFor(s.event, REINFORCE_RANGE);
       const sealed = s.event === "sealedBridges";
       const dist = new Map<number, number>([[from, 0]]);
@@ -150,7 +187,8 @@ export function validTargets(s: BoardState, seat: number, command: Command, from
         const d = dist.get(cur)!;
         if (d === range) continue;
         for (const n of layout.adjacency[cur]!) {
-          if (dist.has(n) || !owns(s, seat, n) || (sealed && isBridge(s, cur, n))) continue;
+          if (dist.has(n) || !owns(s, seat, n)) continue;
+          if (isBridge(s, cur, n) && (sealed || crossesOwnBridge(s, seat, cur, n))) continue;
           dist.set(n, d + 1);
           queue.push(n);
         }

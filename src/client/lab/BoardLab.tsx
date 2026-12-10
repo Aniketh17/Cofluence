@@ -341,9 +341,9 @@ export function BoardLab() {
             <thead>
               <tr>
                 <th>Seat</th>
-                <th title="Steps to own Gate + bridge">To CORE</th>
-                <th title="Territories nearer this Home Base than any other">Region</th>
-                <th title="Steps to the nearest rival Home Base">Rival</th>
+                <th title="Steps to the nearest usable Gate + bridge">To CORE</th>
+                <th title="Territories nearer this Home Base than any other">Room</th>
+                <th title="Steps to own Gate / from the nearest rival">Own Gate</th>
                 <th title="Own-region territories within 3 steps">Near</th>
                 <th title="Rivals sharing a border">Borders</th>
               </tr>
@@ -355,11 +355,13 @@ export function BoardLab() {
                     <i style={{ background: SEATS[s.seat]!.color }} />
                     {s.seat + 1}
                   </td>
-                  <td>{s.journey}</td>
-                  <td>{s.region}</td>
-                  <td>{s.nearestRival}</td>
+                  <td>{s.coreSteps}</td>
+                  <td>{+s.share.toFixed(1)}</td>
+                  <td>
+                    {s.ownGate} / {s.ownGateRival}
+                  </td>
                   <td>{s.nearby3}</td>
-                  <td>{s.rivalBorders}</td>
+                  <td>{s.borders.length}</td>
                 </tr>
               ))}
             </tbody>

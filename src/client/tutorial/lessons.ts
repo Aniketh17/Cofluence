@@ -5,7 +5,7 @@
  * is part of the fixed example and is shown to the player in advance, labelled as an example.
  * Outcomes come from the real engine (resolveTurn, and the real game state for the CORE lesson).
  */
-import { getLayout, type BoardLayout } from "../../domain/hex/layout.ts";
+import { getLayout, type BoardLayout, routeTo, usableGatesByDistance } from "../../domain/hex/layout.ts";
 import { walkDistances } from "../../domain/hex/fairness.ts";
 import { CORE_GUARDIAN, type JointStrike } from "../../domain/conquest/resolve.ts";
 import { CORE_OPENS_TURN, type Territory } from "../../domain/conquest/targets.ts";
@@ -43,15 +43,9 @@ export interface Lesson {
   spotlight: number[];
 }
 
-/** Home → … → Gate for a seat, along the shortest walk (the "3-step journey"). */
+/** A shortest route from a seat's Home Base to the nearest Gate it may use (Home Base first). */
 export function routeOf(layout: BoardLayout, seat: number): number[] {
-  const d = walkDistances(layout, layout.homes[seat]!);
-  const path = [layout.gates[seat]!];
-  while (path[path.length - 1] !== layout.homes[seat]) {
-    const cur = path[path.length - 1]!;
-    path.push(layout.adjacency[cur]!.find((x) => x !== layout.coreId && d[x] === d[cur]! - 1)!);
-  }
-  return path.reverse();
+  return routeTo(layout, seat, usableGatesByDistance(layout, seat)[0]!);
 }
 
 function base(layout: BoardLayout): Territory[] {

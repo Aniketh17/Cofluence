@@ -4,12 +4,14 @@
  * touches the CORE Hold counter (H-21).
  */
 import { describe, expect, it } from "vitest";
-import { getLayout, type BoardLayout } from "../src/domain/hex/layout.ts";
+import { getLayout, type BoardLayout, routeTo, usableGatesByDistance } from "../src/domain/hex/layout.ts";
 import { walkDistances } from "../src/domain/hex/fairness.ts";
+import { entryRoute } from "./support.ts";
 import { checkOrders, emptySlots, type Order, type OrderSlots } from "../src/domain/conquest/orders.ts";
 import { fight, resolveTurn, type TurnResult } from "../src/domain/conquest/resolve.ts";
 import {
   CORE_QUALIFY_TERRITORIES,
+  eligibleGates,
   validTargets,
   type BoardState,
   type Territory,
@@ -76,20 +78,14 @@ function hub(layout: BoardLayout, k = 3): { id: number; nb: number[] } {
   throw new Error("no hub");
 }
 
-/** The Home → Gate walk of a seat. */
+/** A shortest route from a seat's Home Base to the nearest Gate it may use (Home Base first). */
 function route(layout: BoardLayout, seat: number): number[] {
-  const d = walkDistances(layout, layout.homes[seat]!);
-  const path = [layout.gates[seat]!];
-  while (path[path.length - 1] !== layout.homes[seat]) {
-    const cur = path[path.length - 1]!;
-    path.push(layout.adjacency[cur]!.find((x) => x !== layout.coreId && d[x] === d[cur]! - 1)!);
-  }
-  return path.reverse();
+  return routeTo(layout, seat, usableGatesByDistance(layout, seat)[0]!);
 }
 
 /** Gives a seat 9 territories including its Home → Gate route. */
 function qualify(territories: Territory[], layout: BoardLayout, seat: number, troops = 2) {
-  for (const id of route(layout, seat))
+  for (const id of entryRoute(layout, territories, seat))
     if (layout.tiles[id]!.kind !== "home") territories[id] = { owner: seat, troops };
   const d = walkDistances(layout, layout.homes[seat]!);
   const extra = layout.tiles
@@ -103,6 +99,9 @@ function qualify(territories: Territory[], layout: BoardLayout, seat: number, tr
     territories[t.id] = { owner: seat, troops };
   }
 }
+
+/** The eligible Gate seat 0 entered through (set up by qualify). */
+const entry = (b: BoardState) => eligibleGates(b, 0)[0]!;
 
 const atk = (from: number, to: number, count: number): Order => ({ kind: "attack", from, to, count });
 
@@ -253,8 +252,8 @@ describe("event effects", () => {
     // the CORE: 6 sent beat the guardian's 6 under Blitz
     const c = blank(3, "blitz");
     qualify(c.territories, c.layout, 0);
-    put(c, c.layout.gates[0]!, 0, 7);
-    const rc = run(c, { 0: [atk(c.layout.gates[0]!, c.layout.coreId, 6)] });
+    put(c, entry(c), 0, 7);
+    const rc = run(c, { 0: [atk(entry(c), c.layout.coreId, 6)] });
     expect([rc.report.battles[0]!.captor, rc.report.battles[0]!.after]).toEqual([0, 1]);
   });
 
@@ -336,8 +335,8 @@ describe("event effects", () => {
   it("Core Tremor: an unheld CORE's guardian is 4; a held CORE can't be fortified", () => {
     const b = blank(3, "coreTremor");
     qualify(b.territories, b.layout, 0);
-    put(b, b.layout.gates[0]!, 0, 6);
-    const r = run(b, { 0: [atk(b.layout.gates[0]!, b.layout.coreId, 5)] });
+    put(b, entry(b), 0, 6);
+    const r = run(b, { 0: [atk(entry(b), b.layout.coreId, 5)] });
     expect(r.report.battles[0]!.garrison).toBe(4);
     expect(r.territories[b.layout.coreId]).toEqual({ owner: 0, troops: 2 }); // grew 1 → 2
     // an unheld CORE is back to 6 after the turn
@@ -445,8 +444,8 @@ describe("event effects", () => {
     // the CORE is exempt
     const c = blank(3, "mudSeason");
     qualify(c.territories, c.layout, 0);
-    put(c, c.layout.gates[0]!, 0, 8);
-    expect(refused(c, 0, atk(c.layout.gates[0]!, c.layout.coreId, 7))).toBeNull();
+    put(c, entry(c), 0, 8);
+    expect(refused(c, 0, atk(entry(c), c.layout.coreId, 7))).toBeNull();
   });
 
   it("Frontier Fever: a successful CONQUER leaves 2 troops and still costs 1", () => {
@@ -478,10 +477,8 @@ describe("event effects", () => {
     expect(r.territories[id]!.owner).toBe(0);
     const c = blank(3, "warDrums");
     qualify(c.territories, c.layout, 0);
-    put(c, c.layout.gates[0]!, 0, 7);
-    expect(
-      run(c, { 0: [atk(c.layout.gates[0]!, c.layout.coreId, 6)] }).territories[c.layout.coreId]!.owner,
-    ).toBe(0);
+    put(c, entry(c), 0, 7);
+    expect(run(c, { 0: [atk(entry(c), c.layout.coreId, 6)] }).territories[c.layout.coreId]!.owner).toBe(0);
   });
 
   it("Exhaustion: −1 strength for every attacking side; the troops still leave; the CORE is exempt", () => {
@@ -495,10 +492,8 @@ describe("event effects", () => {
     expect(r.territories[nb[0]!]!.troops).toBe(2); // 5 − 4 left, then +1
     const c = blank(3, "exhaustion");
     qualify(c.territories, c.layout, 0);
-    put(c, c.layout.gates[0]!, 0, 8);
-    expect(
-      run(c, { 0: [atk(c.layout.gates[0]!, c.layout.coreId, 7)] }).territories[c.layout.coreId]!.owner,
-    ).toBe(0);
+    put(c, entry(c), 0, 8);
+    expect(run(c, { 0: [atk(entry(c), c.layout.coreId, 7)] }).territories[c.layout.coreId]!.owner).toBe(0);
   });
 
   it("Lull: no ATTACK on ordinary territory; Gates and the CORE can still be attacked", () => {
@@ -517,8 +512,8 @@ describe("event effects", () => {
     // the CORE too
     const c = blank(3, "lull");
     qualify(c.territories, c.layout, 0);
-    put(c, c.layout.gates[0]!, 0, 8);
-    expect(refused(c, 0, atk(c.layout.gates[0]!, c.layout.coreId, 7))).toBeNull();
+    put(c, entry(c), 0, 8);
+    expect(refused(c, 0, atk(entry(c), c.layout.coreId, 7))).toBeNull();
     // CONQUER, FORTIFY and REINFORCE work as usual
     const free = b.layout.adjacency[nb[0]!]!.find(
       (x) => b.territories[x]!.owner === null && b.layout.tiles[x]!.kind === "land",
@@ -530,7 +525,7 @@ describe("event effects", () => {
   it("Sealed Bridges: no REINFORCE across a bridge in either direction; attacks across bridges work", () => {
     const b = blank(3, "sealedBridges");
     qualify(b.territories, b.layout, 0);
-    const gate = b.layout.gates[0]!;
+    const gate = entry(b);
     put(b, gate, 0, 6);
     put(b, b.layout.coreId, 0, 3);
     expect(validTargets(b, 0, "reinforce", gate)).not.toContain(b.layout.coreId);
@@ -540,8 +535,8 @@ describe("event effects", () => {
     // attacks across a bridge are untouched
     const c = blank(3, "sealedBridges");
     qualify(c.territories, c.layout, 0);
-    put(c, c.layout.gates[0]!, 0, 8);
-    expect(refused(c, 0, atk(c.layout.gates[0]!, c.layout.coreId, 7))).toBeNull();
+    put(c, entry(c), 0, 8);
+    expect(refused(c, 0, atk(entry(c), c.layout.coreId, 7))).toBeNull();
   });
 
   it("Prosperity: territories and Gates grow up to 4; Home Bases and the CORE as usual", () => {
@@ -584,7 +579,11 @@ describe("no event pauses, freezes or changes the CORE Hold counter (H-21)", () 
 
         // break the chain: the Gate turns neutral before the turn resolves
         const b = holding(n, event);
-        b.territories[getLayout(n).gates[0]!] = { owner: null, troops: 0 };
+        const layout = getLayout(n);
+        b.territories[entry({ layout, territories: b.territories, turn: b.turn })] = {
+          owner: null,
+          troops: 0,
+        };
         resolveNow(b, 1);
         expect(b.core).toEqual({ holder: 0, hold: 0 });
       }

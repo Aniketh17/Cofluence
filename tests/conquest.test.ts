@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { getLayout, type BoardLayout } from "../src/domain/hex/layout.ts";
+import { getLayout, type BoardLayout, routeTo, usableGatesByDistance } from "../src/domain/hex/layout.ts";
 import { walkDistances } from "../src/domain/hex/fairness.ts";
+import { entryRoute } from "./support.ts";
 import {
   checkOrders,
   emptySlots,
@@ -76,21 +77,15 @@ function hub(layout: BoardLayout, k = 3): { id: number; nb: number[] } {
   throw new Error("no hub");
 }
 
-/** A shortest walk from a seat's Home Base to its Gate (Home Base first). */
+/** A shortest route from a seat's Home Base to the nearest Gate it may use (Home Base first). */
 function route(layout: BoardLayout, seat: number): number[] {
-  const d = walkDistances(layout, layout.homes[seat]!);
-  const path = [layout.gates[seat]!];
-  while (path[path.length - 1] !== layout.homes[seat]) {
-    const cur = path[path.length - 1]!;
-    path.push(layout.adjacency[cur]!.find((x) => x !== layout.coreId && d[x] === d[cur]! - 1)!);
-  }
-  return path.reverse();
+  return routeTo(layout, seat, usableGatesByDistance(layout, seat)[0]!);
 }
 
 /** Gives a seat a qualified empire: its Home→Gate route plus nearby land up to 9 territories. */
 function qualify(b: Board, seat: number, troops = 2): number[] {
   const { layout } = b;
-  const path = route(layout, seat);
+  const path = entryRoute(layout, b.territories, seat);
   for (const id of path) if (layout.tiles[id]!.kind !== "home") put(b, id, seat, troops);
   const d = walkDistances(layout, layout.homes[seat]!);
   const extra = layout.tiles

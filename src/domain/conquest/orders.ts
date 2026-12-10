@@ -15,12 +15,15 @@
  */
 import {
   CORE_OPENS_TURN,
+  CORE_QUALIFY_TERRITORIES,
   MAX_TROOPS,
   coreOpen,
+  crossesOwnBridge,
   qualification,
   validTargets,
   type BoardState,
 } from "./targets.ts";
+import { gateOriginOf } from "../hex/layout.ts";
 import { EVENTS, attackLimitFor, conquerCostFor, reinforceRangeFor } from "./events.ts";
 
 export const ORDER_SLOTS = 3;
@@ -77,8 +80,19 @@ export function checkSingle(board: BoardState, seat: number, order: Order): stri
       if (order.to === layout.coreId) {
         if (owner === seat) return "You already hold the CORE.";
         if (!coreOpen(board)) return `The CORE can't be attacked before turn ${CORE_OPENS_TURN}.`;
-        if (!qualification(board, seat).qualified)
-          return "You must qualify first: 9 territories and an unbroken route from your Home Base to a Gate.";
+        const q = qualification(board, seat);
+        if (layout.version === 1) {
+          if (!q.qualified)
+            return "You must qualify first: 9 territories and an unbroken route from your Home Base to a Gate.";
+          return null;
+        }
+        // Contested Gates (§A3): 9 territories, and the attack crosses an eligible Gate's bridge.
+        if (q.territories < CORE_QUALIFY_TERRITORIES)
+          return `You need ${CORE_QUALIFY_TERRITORIES} territories to attack the CORE (you have ${q.territories}).`;
+        if (gateOriginOf(layout, order.from) === seat)
+          return "You can't enter the CORE through the Gate of your own region: capture another Gate.";
+        if (!q.gates.includes(order.from))
+          return "That Gate isn't joined to your Home Base by an unbroken route of your territory.";
         return null;
       }
       if (owner === null) return "That territory is neutral: use CONQUER.";
@@ -92,6 +106,8 @@ export function checkSingle(board: BoardState, seat: number, order: Order): stri
       if (!owns(order.from)) return "REINFORCE must start from your own territory.";
       if (order.from === order.to) return "Pick a different destination.";
       if (!validTargets(board, seat, "reinforce", order.from).includes(order.to)) {
+        if (adjacent(order.from, order.to) && crossesOwnBridge(board, seat, order.from, order.to))
+          return "Your own region's bridge is closed to you: troops can't cross it.";
         const range = reinforceRangeFor(board.event, 3);
         const steps = range === 1 ? "1 step" : `${range} steps`;
         const bridges = board.event === "sealedBridges" ? ", not across a bridge" : "";

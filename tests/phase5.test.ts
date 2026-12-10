@@ -195,6 +195,7 @@ describe("secret missions (§11)", () => {
     const g = createGame(2, 20, T0);
     const L = getLayout(2);
     assign(g, 1, "heartland");
+    for (const id of L.gates) put(g, id, null, 0); // count only the group built here
     // seat 1: a connected group of 9, then 10, including the Home Base
     const group = [L.homes[1]!];
     for (let i = 0; group.length < 10; i++) {
@@ -295,12 +296,13 @@ describe("secret missions (§11)", () => {
             play(g, { 0: [atk(b, target, 5)] });
             break;
           case "diplomat":
-            put(g, target, 2, 6);
+            // a Pincer on seat 1's land by its two seating-ring neighbours, seats 0 and 2
+            put(g, target, 1, 6);
             put(g, a, 0, 6);
-            put(g, b, 1, 6);
-            expect(proposePact(g, 0, "joint", 1, target)).toEqual({ ok: true });
-            expect(answerPact(g, 1, g.pacts.proposals.at(-1)!.id, true)).toEqual({ ok: true });
-            play(g, { 0: [atk(a, target, 4)], 1: [atk(b, target, 4)] });
+            put(g, b, 2, 6);
+            expect(proposePact(g, 0, "joint", 2, target)).toEqual({ ok: true });
+            expect(answerPact(g, 2, g.pacts.proposals.at(-1)!.id, true)).toEqual({ ok: true });
+            play(g, { 0: [atk(a, target, 4)], 2: [atk(b, target, 4)] });
             break;
         }
         const m = g.missions[0]!;
@@ -516,7 +518,7 @@ describe("PACTs (§10)", () => {
     });
     // 4 + 4 = 8 against 6: captured by the proposer with 2 survivors
     expect(g.territories[target]).toEqual({ owner: 0, troops: 2 + 1 /* growth */ });
-    expect(g.lastPacts!.joint).toEqual([{ proposer: 0, partner: 1, target, outcome: "captured" }]);
+    expect(g.lastPacts!.joint).toEqual([{ proposer: 0, partner: 1, target, lead: 0, outcome: "captured" }]);
     const st = standings(g);
     expect(st.find((r) => r.seat === 1)!.pactInfluence).toBe(2);
     expect(st.find((r) => r.seat === 0)!.pactInfluence).toBe(0);
@@ -547,7 +549,7 @@ describe("PACTs (§10)", () => {
     put(g, a, 2, 3); // the proposer can no longer reach it
     expect(proposePact(g, 0, "joint", 1, target)).toEqual({
       ok: false,
-      error: "You must be able to attack the target yourself.",
+      error: "You need your own territory next to the target, with troops to send.",
     });
     const two = createGame(2, 12, T0);
     expect(proposePact(two, 0, "joint", 1, getLayout(2).homes[1]!).ok).toBe(false);
@@ -565,7 +567,7 @@ describe("PACTs (§10)", () => {
     put(g, target, 2, 6);
     expect(proposePact(g, 0, "joint", 1, target)).toEqual({
       ok: false,
-      error: "The same pair can't make a Joint Strike two turns in a row.",
+      error: "The same pair can't make a Pincer two turns in a row.",
     });
     play(g, {});
     put(g, target, 2, 6);

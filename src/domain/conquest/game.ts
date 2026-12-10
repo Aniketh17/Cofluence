@@ -12,10 +12,10 @@
  * Events (§12): the deck is dealt at the start; each turn's event is part of the start-of-turn board,
  * and the next one is revealed with the turn report (§8 step 9). The deck itself stays private.
  */
-import { getLayout, type BoardLayout } from "../hex/layout.ts";
+import { BOARD_VERSION, getLayout, type BoardLayout, type BoardVersion } from "../hex/layout.ts";
 import { checkOrders, emptySlots, ORDER_SLOTS, type Order, type OrderSlots } from "./orders.ts";
 import { CORE_GUARDIAN, resolveTurn, type JointStrike, type TurnReport } from "./resolve.ts";
-import { connectedGates, territoryCount, type BoardState, type Territory } from "./targets.ts";
+import { qualification, territoryCount, type BoardState, type Territory } from "./targets.ts";
 import {
   dealMissions,
   missionComplete,
@@ -45,6 +45,8 @@ export const CORE_HOLD_TO_WIN = 3;
 export const CORE_INFLUENCE = 5;
 
 export const START_TROOPS = 4;
+/** Troops on each player's own Gate at the start (G-3). Free Gates start neutral and empty. */
+export const GATE_START_TROOPS = 2;
 export const PLANNING_MS = 30_000; // LOCKED: shared 30-second planning window
 export const RESOLUTION_MS = 9_000; // IMPL: time to play the reveal animation and read the report
 
@@ -59,6 +61,16 @@ export interface CoreState {
 
 export interface GameState {
   players: number;
+  /**
+   * Board and rules version (layout.ts). Absent in a match stored before the Contested Gates
+   * redesign: that match keeps the legacy board and rules until it ends.
+   */
+  boardVersion?: BoardVersion;
+  /**
+   * Seats active at the start of the current turn: the seating ring for Pincer eligibility, fixed
+   * for the whole turn (§A7). Absent in older stored matches (then: everyone not departed).
+   */
+  turnActive?: boolean[];
   totalTurns: number;
   timeScale: number;
   turn: number;
@@ -93,7 +105,8 @@ export interface GameState {
 
 export type Result = { ok: true } | { ok: false; error: string };
 
-export const layoutOf = (g: GameState): BoardLayout => getLayout(g.players);
+export const versionOf = (g: GameState): BoardVersion => g.boardVersion ?? 1;
+export const layoutOf = (g: GameState): BoardLayout => getLayout(g.players, versionOf(g));
 export const boardOf = (g: GameState): BoardState => ({
   layout: layoutOf(g),
   territories: g.territories,
@@ -139,13 +152,21 @@ export function createGame(
   timeScale = 1,
   rand: () => number = seeded(now),
 ): GameState {
-  const layout = getLayout(players);
+  const layout = getLayout(players, BOARD_VERSION);
   const territories: Territory[] = layout.tiles.map(() => ({ owner: null, troops: 0 }));
   territories[layout.coreId] = { owner: null, troops: CORE_GUARDIAN };
   layout.homes.forEach((h, seat) => (territories[h] = { owner: seat, troops: START_TROOPS }));
+  // G-3: each player starts holding the Gate of their own region (Free Gates stay neutral).
+  layout.gates.forEach((gate, i) => {
+    const origin = layout.gateOrigin[i];
+    if (origin !== null && origin !== undefined)
+      territories[gate] = { owner: origin, troops: GATE_START_TROOPS };
+  });
   const missions = dealMissions(players, rand).map((offered) => newMissionState(offered));
   return {
     players,
+    boardVersion: BOARD_VERSION,
+    turnActive: Array.from({ length: players }, () => true),
     totalTurns,
     timeScale,
     turn: 1,
@@ -208,25 +229,33 @@ export function chooseMission(g: GameState, seat: number, index: number): Result
   return { ok: true };
 }
 
+/** The seating ring for Pincer eligibility this turn (§A7): fixed at the start of the turn. */
+export const turnRing = (g: GameState): boolean[] => g.turnActive ?? g.departed.map((d) => !d);
+
 const pactCtx = (g: GameState): PactContext => ({
   board: boardOf(g),
   turn: g.turn,
   players: g.players,
   active: g.departed.map((d) => !d),
+  ring: turnRing(g),
 });
 const toResult = (err: string | null): Result => (err ? { ok: false, error: err } : { ok: true });
 
-/** Propose a Joint Strike (with a target) or a Truce to another player, during planning. */
+/**
+ * Propose a Pincer (with a target and a lead, §A7) or a Truce to another player, during planning.
+ * The lead defaults to the proposer (G-7).
+ */
 export function proposePact(
   g: GameState,
   seat: number,
   kind: PactKind,
   to: number,
   target: number | null,
+  lead?: number,
 ): Result {
   const can = canPlan(g, seat);
   if (!can.ok) return can;
-  return toResult(propose(g.pacts, pactCtx(g), seat, kind, to, target));
+  return toResult(propose(g.pacts, pactCtx(g), seat, kind, to, target, lead));
 }
 
 /** Accept or decline a proposal addressed to this player, during planning. */
@@ -315,9 +344,11 @@ export function updateCore(g: GameState): void {
   else g.core = { holder, hold: holdsChain(board, holder) ? g.core.hold + 1 : 0 };
 }
 
-/** The holder's Hold conditions besides owning the CORE: 9+ territories and a connected Gate. */
-export const holdsChain = (board: BoardState, seat: number): boolean =>
-  territoryCount(board, seat) >= 9 && connectedGates(board, seat).length > 0;
+/**
+ * The holder's Hold conditions besides owning the CORE (§A3, G-9): 9+ territories and an eligible
+ * Gate (owned, usable, connected to the Home Base). A failed condition resets Hold to 0.
+ */
+export const holdsChain = (board: BoardState, seat: number): boolean => qualification(board, seat).qualified;
 
 /** Applies every transition that is due. Idempotent: safe to call on every alarm and message. */
 export function advance(g: GameState, now: number): void {
@@ -328,6 +359,7 @@ export function advance(g: GameState, now: number): void {
       else if (g.turn >= g.totalTurns) end(g, now, "turns");
       else {
         g.turn += 1;
+        g.turnActive = g.departed.map((d) => !d);
         applyTurnStart(g);
         g.phase = "planning";
         g.phaseStartedAt = now;

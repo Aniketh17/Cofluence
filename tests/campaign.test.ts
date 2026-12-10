@@ -5,8 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { getLayout, type BoardLayout } from "../src/domain/hex/layout.ts";
+import { getLayout, type BoardLayout, routeTo, usableGatesByDistance } from "../src/domain/hex/layout.ts";
 import { walkDistances } from "../src/domain/hex/fairness.ts";
+import { entryRoute } from "./support.ts";
 import {
   checkOrders,
   checkSingle,
@@ -73,14 +74,9 @@ function run(b: Board, bySeat: Record<number, OrderSlots>, active?: boolean[]): 
     active: active ?? Array.from({ length: n }, () => true),
   });
 }
+/** A shortest route from a seat's Home Base to the nearest Gate it may use (Home Base first). */
 function route(layout: BoardLayout, seat: number): number[] {
-  const d = walkDistances(layout, layout.homes[seat]!);
-  const path = [layout.gates[seat]!];
-  while (path[path.length - 1] !== layout.homes[seat]) {
-    const cur = path[path.length - 1]!;
-    path.push(layout.adjacency[cur]!.find((x) => x !== layout.coreId && d[x] === d[cur]! - 1)!);
-  }
-  return path.reverse();
+  return routeTo(layout, seat, usableGatesByDistance(layout, seat)[0]!);
 }
 /** Every seat gets Breaker, which none of these set-ups complete, so the mission term stays 0. */
 const quietMissions = (g: GameState) =>
@@ -94,7 +90,7 @@ const gb = (g: GameState) => ({ layout: getLayout(g.players), territories: g.ter
 /** Gives a seat its Home→Gate route plus the nearest free land, up to `total` territories. */
 function qualify(b: Board, seat: number, total = 9, troops = 2) {
   const { layout } = b;
-  const path = route(layout, seat);
+  const path = entryRoute(layout, b.territories, seat);
   for (const id of path) if (layout.tiles[id]!.kind !== "home") put(b, id, seat, troops);
   const d = walkDistances(layout, layout.homes[seat]!);
   const extra = layout.tiles
@@ -293,9 +289,9 @@ describe("CORE campaign", () => {
     g.turn = CORE_OPENS_TURN; // the example is set later in the match, when the CORE is open
     const L = getLayout(3);
     const blue = qualify(gb(g), 0, 10);
-    qualify(gb(g), 1, 9);
-    const gateB = L.gates[0]!;
-    const gateC = L.gates[1]!;
+    const crimson = qualify(gb(g), 1, 9);
+    const gateB = blue[blue.length - 1]!; // the rival Gate Blue entered through
+    const gateC = crimson[crimson.length - 1]!;
     expect(qualification({ layout: L, territories: g.territories, turn: g.turn }, 0).qualified).toBe(true);
     let now = T0;
 
@@ -389,11 +385,11 @@ describe("CORE campaign", () => {
     g.turn = CORE_OPENS_TURN;
     const L = getLayout(3);
     qualify(gb(g), 0, 9);
-    qualify(gb(g), 1, 9);
+    const gate1 = qualify(gb(g), 1, 9).at(-1)!;
     g.territories[L.coreId] = { owner: 0, troops: 1 };
     g.core = { holder: 0, hold: 2 };
-    g.territories[L.gates[1]!]!.troops = 8;
-    playTurn(g, { 1: [{ kind: "attack", from: L.gates[1]!, to: L.coreId, count: 7 }] }, T0);
+    g.territories[gate1]!.troops = 8;
+    playTurn(g, { 1: [{ kind: "attack", from: gate1, to: L.coreId, count: 7 }] }, T0);
     expect(g.core).toEqual({ holder: 1, hold: 0 });
     depart(g, 1, T0 + 99_999);
     expect(g.territories[L.coreId]).toEqual({ owner: null, troops: 6 });
@@ -475,15 +471,16 @@ describe("Influence and the end of the match", () => {
     const g = createGame(3, 1, T0);
     quietMissions(g);
     const L = getLayout(3);
-    qualify(gb(g), 0, 6);
-    qualify(gb(g), 1, 10);
-    g.territories[L.coreId] = { owner: 0, troops: 3 }; // seat 0: 6 + 5 = 11, seat 1: 10
+    for (const id of L.gates) put(g, id, null, 0); // count only the territories set up here
+    qualify(gb(g), 0, 7); // the route to a rival Gate alone is 7 territories on this board
+    qualify(gb(g), 1, 11);
+    g.territories[L.coreId] = { owner: 0, troops: 3 }; // seat 0: 7 + 5 = 12, seat 1: 11
     resolveNow(g, T0);
     advance(g, T0 + RESOLUTION_MS);
     expect(g.endReason).toBe("turns");
     const st = standings(g);
-    expect(st.find((r) => r.seat === 0)).toMatchObject({ influence: 11, rank: 1, winner: true });
-    expect(st.find((r) => r.seat === 1)).toMatchObject({ influence: 10, rank: 2, winner: false });
+    expect(st.find((r) => r.seat === 0)).toMatchObject({ influence: 12, rank: 1, winner: true });
+    expect(st.find((r) => r.seat === 1)).toMatchObject({ influence: 11, rank: 2, winner: false });
     expect(g.winners).toEqual([0]);
 
     const tie = createGame(2, 1, T0);

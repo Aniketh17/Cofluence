@@ -7,8 +7,12 @@ import {
   isSupportedPlayerCount,
   ORIENTATIONS,
   orientLayout,
+  GATE_BOARDS,
+  mayUseGate,
+  routeTo,
+  usableGatesByDistance,
 } from "../src/domain/hex/layout.ts";
-import { measure, walkDistances } from "../src/domain/hex/fairness.ts";
+import { disjointRoutes, measure, walkDistances } from "../src/domain/hex/fairness.ts";
 import {
   CORE_OPENS_TURN,
   CORE_QUALIFY_TERRITORIES,
@@ -55,30 +59,56 @@ describe("board layouts", () => {
     expect(L.landCount).toBe(84);
     expect(L.tiles.filter((t) => t.kind === "home")).toHaveLength(6);
     expect(L.tiles.filter((t) => t.kind === "gate")).toHaveLength(6);
-    // the six water hexes are exactly ring 1
+    // the six water hexes are exactly ring 1: the moat
     const present = new Set(L.tiles.map((t) => hexKey(t.hex)));
     expect(ring(1).every((h) => !present.has(hexKey(h)))).toBe(true);
+  });
+
+  it("uses the approved sizes: 30 / 54 / 54 / 76 / 84 territories, version 2", () => {
+    expect(COUNTS.map((n) => getLayout(n).landCount)).toEqual([30, 54, 54, 76, 84]);
+    for (const n of COUNTS) expect(getLayout(n).version).toBe(2);
+  });
+
+  it("the 2-player board has two Free Gates that belong to no region", () => {
+    const L = getLayout(2);
+    expect(L.gates).toHaveLength(4);
+    expect(L.gateOrigin).toEqual([0, 1, null, null]);
+    for (const g of L.gates.slice(2)) {
+      expect(L.tiles[g]!.seat).toBeNull();
+      expect(mayUseGate(L, 0, g) && mayUseGate(L, 1, g)).toBe(true);
+    }
   });
 
   for (const n of COUNTS) {
     describe(`${n} players`, () => {
       const L = getLayout(n);
+      const R = GATE_BOARDS[n]!.radius;
 
-      it("has one Home Base and one Gate per seat, on the right rings", () => {
+      it("has one Home Base per seat on the outer ring, and one Gate per seat on ring 2 in its own region", () => {
         expect(L.homes).toHaveLength(n);
-        expect(L.gates).toHaveLength(n);
-        for (const h of L.homes) expect(hexDistance(L.tiles[h]!.hex, { q: 0, r: 0 })).toBe(5);
+        expect(L.gates).toHaveLength(n === 2 ? 4 : n);
+        for (const h of L.homes) expect(hexDistance(L.tiles[h]!.hex, { q: 0, r: 0 })).toBe(R);
         for (const g of L.gates) expect(hexDistance(L.tiles[g]!.hex, { q: 0, r: 0 })).toBe(2);
         L.homes.forEach((h, s) => expect(L.tiles[h]!.seat).toBe(s));
-        L.gates.forEach((g, s) => expect(L.tiles[g]!.seat).toBe(s));
+        for (let s = 0; s < n; s++) {
+          expect(L.tiles[L.gates[s]!]!.seat).toBe(s);
+          expect(L.gateOrigin[s]).toBe(s);
+          expect(L.region[L.gates[s]!]).toBe(s); // the Gate lies in its own region
+        }
       });
 
-      it("has symmetric adjacency, and the CORE touches only the Gates", () => {
+      it("a seat may use every Gate except its own", () => {
+        for (let s = 0; s < n; s++)
+          L.gates.forEach((g, i) => expect(mayUseGate(L, s, g)).toBe(L.gateOrigin[i] !== s));
+      });
+
+      it("has symmetric adjacency, and the CORE touches only the Gates, one bridge each", () => {
         L.adjacency.forEach((list, a) => {
           for (const b of list) expect(L.adjacency[b]).toContain(a);
           expect(new Set(list).size).toBe(list.length);
         });
         expect([...L.adjacency[L.coreId]!].sort()).toEqual([...L.gates].sort());
+        for (const g of L.gates) expect(L.adjacency[g]!.filter((x) => x === L.coreId)).toHaveLength(1);
         for (const t of L.tiles) {
           if (t.kind === "core" || t.kind === "gate") continue;
           expect(L.adjacency[t.id]).not.toContain(L.coreId);
@@ -86,26 +116,42 @@ describe("board layouts", () => {
         }
       });
 
-      it("gives each player about 14 territories of room", () => {
-        expect(L.landCount).toBeGreaterThanOrEqual(14 * n);
-        // water is removed in whole symmetry orbits (up to 3 tiles), so a board can land slightly above
-        expect(L.landCount).toBeLessThanOrEqual(14 * n + 3);
-      });
-
       it("passes every fairness check", () => {
         const report = measure(L);
         expect(report.failures).toEqual([]);
-        for (const s of report.seats) expect(s.journey).toBe(4); // 3 steps to the Gate + the bridge
+        for (const s of report.seats) {
+          expect(s.nearOptions).toBeGreaterThanOrEqual(2);
+          expect(s.ownGate).toBeLessThan(s.ownGateRival);
+          expect(s.share).toBeGreaterThanOrEqual(12);
+        }
       });
 
-      it("lets every Home Base walk to every territory", () => {
-        for (const h of L.homes) {
-          const d = walkDistances(L, h);
+      it("gives every seat 3 separate routes to its two nearest usable Gates", () => {
+        for (let s = 0; s < n; s++)
+          for (const g of usableGatesByDistance(L, s).slice(0, 2)) expect(disjointRoutes(L, s, g)).toBe(3);
+      });
+
+      it("lets every Home Base walk to every territory, and routes never cross another Home Base", () => {
+        for (let s = 0; s < n; s++) {
+          const d = walkDistances(L, L.homes[s]!);
           for (const t of L.tiles) if (t.kind !== "core") expect(d[t.id]).toBeLessThan(Infinity);
+          const path = routeTo(L, s, usableGatesByDistance(L, s)[0]!);
+          expect(path[0]).toBe(L.homes[s]);
+          for (const id of path.slice(1)) expect(L.tiles[id]!.kind).not.toBe("home");
         }
       });
     });
   }
+
+  it("keeps the legacy boards for matches stored before the redesign", () => {
+    for (const n of COUNTS) {
+      const L = getLayout(n, 1);
+      expect(L.version).toBe(1);
+      expect(L.gates).toHaveLength(n);
+      for (let s = 0; s < n; s++) expect(mayUseGate(L, s, L.gates[s]!)).toBe(true);
+      expect(measure(L).connected).toBe(true);
+    }
+  });
 
   it("is deterministic: the same count always builds the same map", () => {
     for (const n of COUNTS) {
@@ -150,26 +196,20 @@ describe("valid targets", () => {
     expect(validTargets(s, 0, "fortify")).toContain(myNeighbour);
   });
 
-  it("the CORE is attackable only when qualified: 9 territories and a connected route to a Gate", () => {
+  it("the CORE is attackable only when qualified: 9 territories and an eligible Gate across its bridge", () => {
     const s = blank(6);
     const { layout } = s;
-    const gate = layout.gates[0]!;
-    // walk a shortest path from Home Base 0 to Gate 0 and own it
-    const fromHome = walkDistances(layout, layout.homes[0]!);
-    const path = [gate];
-    while (path[path.length - 1] !== layout.homes[0]) {
-      const cur = path[path.length - 1]!;
-      path.push(
-        layout.adjacency[cur]!.find((n) => n !== layout.coreId && fromHome[n]! === fromHome[cur]! - 1)!,
-      );
-    }
+    const own = layout.gates[0]!;
+    const gate = usableGatesByDistance(layout, 0)[0]!; // a rival's Gate
+    const path = routeTo(layout, 0, gate);
     for (const id of path) s.territories[id] = { owner: 0, troops: 3 };
     s.territories[gate] = { owner: 0, troops: 8 };
     expect(qualification(s, 0).routeConnected).toBe(true);
-    expect(qualification(s, 0).qualified).toBe(false); // only 4 territories
+    expect(qualification(s, 0).qualified).toBe(false); // too few territories
     expect(validTargets(s, 0, "attack")).not.toContain(layout.coreId);
 
     // add more connected territory until 9
+    const fromHome = walkDistances(layout, layout.homes[0]!);
     const extra = layout.tiles
       .filter((t) => t.kind === "land" && s.territories[t.id]!.owner === null)
       .sort((a, b) => fromHome[a.id]! - fromHome[b.id]!)
@@ -179,10 +219,23 @@ describe("valid targets", () => {
     expect(qualification(s, 0).qualified).toBe(true);
     expect(validTargets(s, 0, "attack")).toContain(layout.coreId);
 
-    // cut the route: the CORE stops being a target
-    s.territories[path[1]!] = { owner: 1, troops: 2 };
-    expect(qualification(s, 0).routeConnected).toBe(false);
+    // the own Gate never counts, even owned and connected
+    s.territories[gate] = { owner: 1, troops: 2 };
+    for (const id of routeTo(layout, 0, own)) s.territories[id] = { owner: 0, troops: 3 };
+    s.territories[own] = { owner: 0, troops: 8 };
+    expect(qualification(s, 0).gates).toEqual([]);
     expect(validTargets(s, 0, "attack")).not.toContain(layout.coreId);
+
+    // back on the rival Gate, then cut its route: the CORE stops being a target
+    s.territories[gate] = { owner: 0, troops: 8 };
+    expect(validTargets(s, 0, "attack")).toContain(layout.coreId);
+    s.territories[path[1]!] = { owner: 1, troops: 2 };
+    if (qualification(s, 0).routeConnected) {
+      // another owned route may still reach it: cut every owned neighbour of the Gate but the bridge
+      for (const x of layout.adjacency[gate]!)
+        if (x !== layout.coreId) s.territories[x] = { owner: 1, troops: 2 };
+    }
+    expect(qualification(s, 0).gates).not.toContain(gate);
   });
 
   it("REINFORCE moves only through own territory, at most 3 steps", () => {
