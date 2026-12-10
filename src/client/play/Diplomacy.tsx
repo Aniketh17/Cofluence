@@ -32,7 +32,7 @@ export function MissionCard({ m, send }: { m: MatchView; send: (c: ClientCommand
           <ScrollText size={16} /> Choose your secret mission
         </h3>
         <p className="muted tiny">
-          Complete it once for <b>+3 Influence</b> and <b>+3 troops</b> on your Home Base. Nobody else sees it
+          Complete it once for <b>+3 troops</b> on your Home Base (up to 8). It is an optional challenge, not a way to win. Nobody else sees it
           until the results. If you haven't chosen when turn 1 ends, you keep the first.
         </p>
         <div className="mission-options">
@@ -75,7 +75,7 @@ export function MissionCard({ m, send }: { m: MatchView; send: (c: ClientCommand
           </div>
           <p className="muted tiny">
             {done ? (
-              <>Completed on turn {mission.completedTurn}: +3 Influence and +3 troops on your Home Base.</>
+              <>Completed on turn {mission.completedTurn}: +3 troops on your Home Base.</>
             ) : (
               <>
                 <EyeOff size={12} /> Hidden from the other players until the results.
@@ -154,7 +154,7 @@ export function PactPanel({
                 <b>Pincer</b> with {name(other)} on <b>{tile(joint.target)}</b>.{" "}
                 {lead === mySeat
                   ? "You lead: you take the territory if it falls."
-                  : `${name(lead)} leads and takes it; you gain +2 Influence if it falls.`}
+                  : `${name(lead)} leads and takes it; you gain +1 troop on your Home Base if it falls.`}
               </p>
               <p className="tiny">
                 Your sources: {mine.length ? mine.map((x) => coords(layout, x)).join(", ") : "none"} ·{" "}
@@ -195,7 +195,7 @@ export function PactPanel({
             {p.kind === "truce" ? (
               <>
                 <b>{name(p.from)}</b> proposes a <b>Truce</b> for this turn and the next: no attacks between
-                you. It is not enforced, but breaking it is a public Betrayal (−2 Influence). It gives no
+                you. It is not enforced, but breaking it is a public Betrayal marker for 3 turns. It gives no
                 access to each other's Gates.
               </>
             ) : (
@@ -204,8 +204,8 @@ export function PactPanel({
                 {name(m.territories[p.target!]!.owner ?? -1)}). If you accept, you both place an ATTACK on it
                 and your forces combine.{" "}
                 {(p.lead ?? p.from) === mySeat
-                  ? "You lead: you take it, and they gain +2 Influence."
-                  : `${name(p.from)} leads and takes it; you gain +2 Influence.`}
+                  ? "You lead: you take it, and they gain +1 troop on their Home Base."
+                  : `${name(p.from)} leads and takes it; you gain +1 troop on your Home Base.`}
                 {sourcesOf(mySeat, p.target!).length === 0 && <b> You have no territory next to it.</b>}
               </>
             )}

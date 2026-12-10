@@ -16,7 +16,7 @@ import {
   type BoardState,
   type Territory,
 } from "../src/domain/conquest/targets.ts";
-import { EVENTS, EVENT_IDS, dealEvents, eventOfTurn, type EventId } from "../src/domain/conquest/events.ts";
+import { EVENTS, EVENT_IDS, dealCycle, eventOfTurn, extendDeck, seededRandom, type EventId } from "../src/domain/conquest/events.ts";
 import {
   advance,
   createGame,
@@ -29,7 +29,6 @@ import {
 } from "../src/domain/conquest/game.ts";
 
 const COUNTS = [2, 3, 4, 5, 6] as const;
-const LENGTHS = [12, 16, 20] as const;
 
 type Board = BoardState & { territories: Territory[] };
 
@@ -136,54 +135,81 @@ describe("the event deck", () => {
     for (const id of late) expect(EVENTS[id].earliest).toBe(5);
   });
 
-  it("deals 11, 15 or 19 events: one per turn from turn 2, no repeats, late events from turn 5", () => {
-    const expected = { 12: 11, 16: 15, 20: 19 } as const;
+  it("deals all 19 per cycle without replacement, reshuffles, never repeats across a boundary, late events from turn 5", () => {
     const seen = new Map<EventId, Set<number>>();
-    for (const turns of LENGTHS) {
-      for (let seed = 1; seed <= 3000; seed++) {
-        let x = seed * 2654435761;
-        const rand = () => (x = (Math.imul(x, 1103515245) + 12345) >>> 0) / 4294967296;
-        const deck = dealEvents(turns, rand);
-        expect(deck).toHaveLength(expected[turns]);
-        expect(new Set(deck).size).toBe(deck.length); // no event repeats
-        expect(eventOfTurn(deck, 1)).toBeNull(); // never on turn 1
-        for (let turn = 2; turn <= turns; turn++) {
-          const e = eventOfTurn(deck, turn)!;
-          expect(e).not.toBeNull();
-          expect(turn).toBeGreaterThanOrEqual(EVENTS[e].earliest);
-          if (!seen.has(e)) seen.set(e, new Set());
-          seen.get(e)!.add(turn);
-        }
-        if (turns === 20) expect([...deck].sort()).toEqual([...EVENT_IDS].sort()); // all 19
+    for (let seed = 1; seed <= 600; seed++) {
+      const deck: EventId[] = [];
+      extendDeck(deck, seed * 2654435761, 100);
+      expect(deck.length).toBeGreaterThanOrEqual(99); // turns 2..100
+      expect(eventOfTurn(deck, 1)).toBeNull(); // never on turn 1
+      for (let c = 0; c * 19 < deck.length; c++) {
+        const cycle = deck.slice(c * 19, c * 19 + 19);
+        expect([...cycle].sort()).toEqual([...EVENT_IDS].sort()); // each cycle: all 19 once
+        if (c > 0) expect(cycle[0]).not.toBe(deck[c * 19 - 1]); // no repeat at the boundary
+      }
+      for (let turn = 2; turn <= 100; turn++) {
+        const e = eventOfTurn(deck, turn)!;
+        expect(turn).toBeGreaterThanOrEqual(EVENTS[e].earliest);
+        if (!seen.has(e)) seen.set(e, new Set());
+        seen.get(e)!.add(turn);
       }
     }
-    // Every event really is dealt, and the late ones as early as turn 5.
     expect(seen.size).toBe(19);
     expect(seen.get("coreTremor")!.has(5)).toBe(true);
     expect(seen.get("sealedBridges")!.has(5)).toBe(true);
     expect(seen.get("blitz")!.has(2)).toBe(true);
   });
 
-  it("is dealt at match start, private, and revealed one turn at a time", () => {
-    for (const n of COUNTS)
-      for (const turns of LENGTHS) {
-        const g = createGame(n, turns, 1_000, 1, () => 0.42);
-        expect(g.events).toHaveLength(turns - 1);
-        expect(currentEvent(g)).toBeNull(); // turn 1
-        expect(nextEvent(g)).toBeNull(); // not revealed while planning
-        let now = 1_000;
-        while (g.phase !== "ended") {
-          now += PLANNING_MS;
-          advance(g, now); // resolves the turn
-          if (g.phase !== "resolution") break;
-          // §8 step 9: the next event is revealed with the report, never earlier
-          expect(nextEvent(g)).toBe(g.turn < turns && !g.pendingEnd ? g.events[g.turn - 1]! : null);
-          const coming = nextEvent(g);
-          now += RESOLUTION_MS;
-          advance(g, now);
-          if ((g.phase as string) === "planning") expect(currentEvent(g)).toBe(coming);
-        }
+  it("is deterministic per seed, however the deck is extended", () => {
+    for (let seed = 1; seed <= 50; seed++) {
+      const once: EventId[] = [];
+      extendDeck(once, seed, 80);
+      const stepwise: EventId[] = [];
+      for (let t = 2; t <= 80; t++) extendDeck(stepwise, seed, t);
+      expect(stepwise).toEqual(once);
+      const again: EventId[] = [];
+      extendDeck(again, seed, 80);
+      expect(again).toEqual(once);
+    }
+    const a: EventId[] = [];
+    const b: EventId[] = [];
+    extendDeck(a, 1, 60);
+    extendDeck(b, 2, 60);
+    expect(a).not.toEqual(b);
+  });
+
+  it("dealCycle keeps late events off turns 2–4 and avoids the previous card first", () => {
+    for (let seed = 1; seed <= 500; seed++) {
+      const rand = seededRandom(seed);
+      const first = dealCycle(2, rand);
+      for (let i = 0; i < 3; i++) expect(EVENTS[first[i]!].earliest).toBeLessThanOrEqual(2 + i);
+      const next = dealCycle(21, rand, first[18]!);
+      expect(next[0]).not.toBe(first[18]);
+    }
+  });
+
+  it("is revealed one turn at a time, and keeps coming in long matches", () => {
+    for (const n of COUNTS) {
+      const g = createGame(n, 1_000, 1, () => 0.42);
+      expect(currentEvent(g)).toBeNull(); // turn 1
+      expect(nextEvent(g)).toBeNull(); // not revealed while planning
+      let now = 1_000;
+      while (g.turn < 45) {
+        now += PLANNING_MS;
+        advance(g, now); // resolves the turn
+        expect(g.phase).toBe("resolution");
+        // §8 step 9: the next event is revealed with the report, never earlier
+        const coming = nextEvent(g);
+        expect(coming).toBe(eventOfTurn(g.events, g.turn + 1));
+        expect(coming).not.toBeNull();
+        now += RESOLUTION_MS;
+        advance(g, now);
+        expect(g.phase).toBe("planning");
+        expect(currentEvent(g)).toBe(coming);
       }
+      // cycles 1 and 2 each hold all 19
+      expect([...g.events.slice(19, 38)].sort()).toEqual([...EVENT_IDS].sort());
+    }
   });
 });
 
@@ -351,7 +377,7 @@ describe("event effects", () => {
   });
 
   it("Core Tremor shows the guardian of 4 on the board during that turn", () => {
-    const g = createGame(3, 12, 0, 1, () => 0.5);
+    const g = createGame(3, 0, 1, () => 0.5);
     g.events = Array.from({ length: 11 }, () => "calmWaters" as EventId);
     g.events[4] = "coreTremor"; // turn 6
     let now = 0;
@@ -558,7 +584,7 @@ describe("event effects", () => {
 describe("no event pauses, freezes or changes the CORE Hold counter (H-21)", () => {
   /** A match on turn 7 where seat 0 holds the CORE at Hold 1 with its chain and 9 territories. */
   function holding(n: number, event: EventId): GameState {
-    const g = createGame(n, 20, 0, 1, () => 0.3);
+    const g = createGame(n, 0, 1, () => 0.3);
     const layout = getLayout(n);
     g.turn = 7;
     g.events = Array.from({ length: 19 }, () => "calmWaters" as EventId);

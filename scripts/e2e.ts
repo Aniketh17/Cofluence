@@ -176,14 +176,12 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
   ok(clients[0]!.view!.stage === "lobby", "start is refused until everyone is ready");
   for (const c of clients.slice(1)) c.send({ t: "ready", ready: true });
   await clients[0]!.until((v) => v.members.filter((m) => !m.isHost).every((m) => m.ready), 5000, "ready");
-  clients[0]!.send({ t: "config", config: "quick" });
-  await sleep(150);
   clients[0]!.send({ t: "start" });
   for (const c of clients) await c.until((v) => v.stage === "match" && !!v.match?.me, 5000, "match start");
   const m0 = clients[0]!.view!.match!;
   ok(
-    m0.players === n && m0.seats.length === n && m0.totalTurns === 12,
-    `match started on the ${n}-player board, 12 turns`,
+    m0.players === n && m0.seats.length === n && !("totalTurns" in m0) && m0.draw === null,
+    `match started on the ${n}-player board, with no turn limit`,
   );
   ok(new Set(clients.map((c) => c.seatNo)).size === n, "every player has their own seat");
   const layout = getLayout(n);
@@ -316,6 +314,8 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
   // ── Disconnect / reconnect / departure, then random play to the end ─────────────────────────
   let reconnected = false;
   let departed = false;
+  let drawTried = false;
+  let drawCalled = false;
   while (true) {
     const v = await clients[0]!.until(
       (x) => x.stage !== "match" || x.match!.phase === "planning",
@@ -324,8 +324,12 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
     );
     if (v.stage !== "match") break;
     const turn = v.match!.turn;
+    // Seat status from the host's up-to-date view: a departed client's own view is stale.
     const live = clients.filter(
-      (c) => c.view?.stage === "match" && c.view.match!.seats[c.seatNo]?.status === "active",
+      (c) =>
+        c.view?.stage === "match" &&
+        c.ws.readyState === WebSocket.OPEN &&
+        v.match!.seats[c.seatNo]?.status === "active",
     );
 
     if (opts.reconnect && !reconnected && turn === 4) {
@@ -389,6 +393,39 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
       );
       continue;
     }
+    if (turn === 6 && !drawTried && live.length >= 2) {
+      // FINAL LOCK §4: one decline rejects a draw; the match continues; the proposer waits 3 turns
+      drawTried = true;
+      const [p, q] = live as [Client, Client];
+      p.send({ t: "draw", action: "propose" });
+      await q.until((x) => !!x.match?.draw, 3000, "draw vote open");
+      ok(
+        live.every((c) => c.view!.match!.draw?.by === p.seatNo),
+        "every player sees the draw proposal and who made it",
+      );
+      q.send({ t: "draw", action: "decline" });
+      await p.until((x) => x.match?.draw === null, 3000, "draw declined");
+      ok(p.view!.stage === "match", "one decline rejects the draw and the match continues");
+      ok(
+        p.view!.match!.me!.drawAllowedFrom === turn + 3,
+        "after a rejected draw the proposer waits 3 turns to propose again",
+      );
+      p.send({ t: "draw", action: "propose" });
+      await sleep(250);
+      ok(p.view!.match!.draw === null, "a proposal during the cooldown is refused");
+    }
+    if (turn === 22 && !drawCalled) {
+      // FINAL LOCK §1: no turn limit; the match only ends by the CORE, a draw, forfeit or departure
+      drawCalled = true;
+      ok(true, "the match continues past turns 12, 16 and 20 with no turn limit");
+      const [p, ...rest] = live as Client[];
+      p!.send({ t: "draw", action: "propose" });
+      for (const c of rest) {
+        await c.until((x) => x.stage !== "match" || !!x.match?.draw, 3000, "draw vote");
+        c.send({ t: "draw", action: "accept" });
+      }
+      continue;
+    }
     // simultaneous: every live client sends its orders and locks in the same tick
     for (const c of live) {
       const slots = pickOrders(c.view!, rnd);
@@ -410,14 +447,21 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
   ok(
     res &&
       res.standings.length === n &&
-      ((res.endReason === "turns" && res.turnsPlayed === 12) || res.endReason === "core"),
+      ((res.endReason === "draw" && res.turnsPlayed === 22) || res.endReason === "core"),
     `match ended by ${res?.endReason} after ${res?.turnsPlayed} turns with ${res?.standings.length} standings`,
   );
   ok(
     res &&
-      res.standings.some((s) => s.winner && s.rank === 1) &&
-      !res.standings.some((s) => s.winner && s.departed),
-    "the winner ranks first and no departed player wins",
+      (res.endReason === "draw"
+        ? res.standings.every((s) => !s.winner)
+        : res.standings.filter((s) => s.winner).length === 1) &&
+      !res.standings.some((s) => s.winner && s.departed) &&
+      res.standings.every((s) => !("influence" in s) && !("rank" in s)),
+    "a draw has no winner, a CORE win exactly one; no score or ranking is sent",
+  );
+  ok(
+    !!res && Array.isArray(res.timeline) && res.timeline.some((e) => e.kind === "event"),
+    "the results carry the public match timeline",
   );
   if (res?.endReason === "core")
     ok(
@@ -458,7 +502,11 @@ async function playMatch(n: number, opts: { reconnect?: boolean; depart?: boolea
       "every player sees the same event each turn, and none on turn 1",
     );
     const dealt = per.filter(([t]) => t >= 2).map(([, set]) => [...set][0]!);
-    ok(new Set(dealt).size === dealt.length, `no event repeats in the match (${dealt.length} seen)`);
+    const cycle1 = dealt.slice(0, 19);
+    ok(
+      new Set(cycle1).size === cycle1.length && dealt.every((e, i) => i === 0 || e !== dealt[i - 1]),
+      `no event repeats within a cycle of 19, nor twice in a row (${dealt.length} seen)`,
+    );
     ok(
       per.every(([turn, set]) => turn >= 5 || (!set.has("coreTremor") && !set.has("sealedBridges"))),
       "Core Tremor and Sealed Bridges never appear before turn 5",
@@ -537,18 +585,15 @@ async function forfeitMatch(n: number, mode: "leave" | "timeout") {
     const res = stayers[0]!.results ?? v.results;
     ok(res?.endReason === "forfeit", `${mode}: the match ends as a forfeit`);
     const w = res?.standings.find((x) => x.winner);
-    ok(w?.id === stayers[0]!.seat.playerId && w.rank === 1, `${mode}: the remaining player wins by forfeit`);
+    ok(w?.id === stayers[0]!.seat.playerId, `${mode}: the remaining player wins by forfeit`);
     const q = res?.standings.find((x) => x.seat === seatQ);
-    ok(
-      q?.departed && q.rank === 2 && q.influence === 0,
-      `${mode}: the forfeiting player ranks last with nothing`,
-    );
+    ok(q?.departed && !q.winner && q.territories === 0, `${mode}: the forfeiting player is marked as gone`);
   } else {
     await stayers[0]!.until((x) => x.match?.seats[seatQ]?.status === "departed", 30000, "departed");
     ok(stayers[0]!.view!.stage === "match", `${mode}: with ${n - 1} players left the match continues`);
     const t = stayers[0]!.view!.match!;
     ok(
-      t.seats[seatQ]!.territories === 0 && t.seats[seatQ]!.influence === 0,
+      t.seats[seatQ]!.territories === 0 && t.seats[seatQ]!.troops === 0,
       `${mode}: an abandoned Home Base counts for nothing`,
     );
   }

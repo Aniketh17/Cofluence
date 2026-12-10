@@ -150,7 +150,7 @@ function Step({
   const resolve = () => {
     if (!o) return;
     if (lesson.id === "core") {
-      const g = createGame(TUTORIAL_PLAYERS, 20, 0);
+      const g = createGame(TUTORIAL_PLAYERS, 0);
       g.turn = lesson.turn;
       g.territories = lesson.board.map((t) => ({ ...t }));
       setOrder(g, YOU, 0, o);

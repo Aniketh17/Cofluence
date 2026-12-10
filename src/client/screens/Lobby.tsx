@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { BookOpen, Check, Copy, Crown, LogOut, Pencil, Play, Share2, UserPlus, WifiOff } from "lucide-react";
-import { COLORS, MATCH_CONFIGS, type MatchConfig } from "../../domain/constants.ts";
+import { COLORS } from "../../domain/constants.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import type { RoomView } from "../../shared/view.ts";
 import { Avatar } from "../components/Avatar.tsx";
@@ -120,27 +120,12 @@ export function Lobby({
             publicly.
           </p>
 
-          <div className="config">
-            <span className="field-label">Match length {isHost ? "" : "(host chooses)"}</span>
-            <div className="config-options" role="radiogroup" aria-label="Match length">
-              {(Object.keys(MATCH_CONFIGS) as MatchConfig[]).map((c) => (
-                <button
-                  key={c}
-                  role="radio"
-                  aria-checked={view.config === c}
-                  disabled={!isHost}
-                  className={`config-opt${view.config === c ? " on" : ""}`}
-                  onClick={() => {
-                    sfx.play("select");
-                    send({ t: "config", config: c });
-                  }}
-                >
-                  <strong>{MATCH_CONFIGS[c].label}</strong>
-                  <span>{MATCH_CONFIGS[c].blurb}</span>
-                  {view.config === c && <motion.div layoutId="cfg" className="config-glow" />}
-                </button>
-              ))}
-            </div>
+          <div className="config config-rules">
+            <span className="field-label">How a match ends</span>
+            <p className="muted tiny">
+              No turn limit. The only win is to capture the CORE and hold it for 3 turn ends in a row. Players
+              can also agree a draw, and a match ends if everyone else leaves.
+            </p>
           </div>
         </section>
 
@@ -239,7 +224,7 @@ export function Lobby({
                   <Play size={20} fill="currentColor" /> Start Match
                 </Btn>
                 <span className="muted tiny cta-hint">
-                  {startHint || `${MATCH_CONFIGS[view.config].label} match with ${count} players`}
+                  {startHint || `Match with ${count} players`}
                 </span>
               </>
             ) : (

@@ -1,6 +1,7 @@
 /**
  * Secret missions (SPEC §11). Each player is dealt 2 missions from different categories, chooses 1,
- * and completes it at most once: +3 Influence and +3 troops on the Home Base (8 maximum, I-07).
+ * and completes it at most once: +3 troops on the Home Base (8 maximum, I-07). Missions are secondary
+ * challenges: they never decide a winner (FINAL LOCK §5).
  *
  * Progress is tracked as running per-seat statistics from turn 1, so the moment a player picks
  * their mission (during the first planning phase, I-23) never changes what counts.
@@ -18,7 +19,6 @@ export type MissionId =
   "pathfinder" | "heartland" | "raider" | "breaker" | "bulwark" | "avenger" | "vanguard" | "diplomat";
 export type MissionCategory = "expansion" | "aggression" | "defence" | "core" | "pact";
 
-export const MISSION_INFLUENCE = 3;
 export const MISSION_TROOPS = 3;
 /** Bulwark: the smallest attacking side whose repel counts (H-28). */
 export const BULWARK_MIN_SENT = 3;

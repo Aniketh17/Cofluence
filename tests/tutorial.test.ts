@@ -128,7 +128,7 @@ describe("tutorial lessons", () => {
 
   it("core: the assault captures the CORE and three quiet turns win the match", () => {
     const l = lessons.find((x) => x.id === "core")!;
-    const g = createGame(TUTORIAL_PLAYERS, 20, 0);
+    const g = createGame(TUTORIAL_PLAYERS, 0);
     g.turn = l.turn;
     g.territories = l.board.map((t) => ({ ...t }));
     expect(setOrder(g, YOU, 0, l.order!)).toEqual({ ok: true });

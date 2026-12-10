@@ -6,11 +6,13 @@
  *        ▲                                                                   │
  *        └──────────────────────── next turn ◀──────────────────────────────┘ … ▶ ended
  *
- * The CORE campaign (SPEC §9) runs at the end of every resolution: Hold 3/3 wins. A match also
- * ends when only one active player remains (forfeit, H-13) or at the turn limit (Influence, §14).
+ * Matches have no turn limit (FINAL LOCK §1). The only competitive win is the CORE (§2): it runs at
+ * the end of every resolution, and Hold 3/3 wins. A match also ends when only one active player
+ * remains (forfeit, H-13), when every active player accepts a draw (§4), or when everyone has left.
  * Secret missions (§11) and PACTs (§10) settle after the CORE check, in the SPEC §8 order.
- * Events (§12): the deck is dealt at the start; each turn's event is part of the start-of-turn board,
- * and the next one is revealed with the turn report (§8 step 9). The deck itself stays private.
+ * Events (§12, FINAL LOCK §8): the deck is dealt in cycles of all 19 from the match's seed and
+ * extended as the match goes on; each turn's event is part of the start-of-turn board, and the next
+ * one is revealed with the turn report (§8 step 9). The deck itself stays private.
  */
 import { BOARD_VERSION, getLayout, type BoardLayout, type BoardVersion } from "../hex/layout.ts";
 import { checkOrders, emptySlots, ORDER_SLOTS, type Order, type OrderSlots } from "./orders.ts";
@@ -21,14 +23,13 @@ import {
   missionComplete,
   newMissionState,
   recordTurn,
-  MISSION_INFLUENCE,
   MISSION_TROOPS,
   type MissionState,
 } from "./missions.ts";
 import {
   dropSeat,
+  leadOf,
   newPactState,
-  pactInfluence,
   propose,
   respond,
   settleTurn,
@@ -39,10 +40,15 @@ import {
   type PactState,
 } from "./pacts.ts";
 import { MAX_TROOPS } from "./targets.ts";
-import { CORE_TREMOR_GUARDIAN, dealEvents, eventOfTurn, type EventId } from "./events.ts";
+import { CORE_TREMOR_GUARDIAN, eventOfTurn, extendDeck, seededRandom, type EventId } from "./events.ts";
 
 export const CORE_HOLD_TO_WIN = 3;
-export const CORE_INFLUENCE = 5;
+/** Troops a successful Pincer's supporter gains on their Home Base, up to MAX_TROOPS (FINAL LOCK §6). */
+export const PINCER_SUPPORT_TROOPS = 1;
+/** Turns a player waits after their draw proposal is rejected or expires before proposing again (§4). */
+export const DRAW_COOLDOWN_TURNS = 3;
+/** Most timeline entries kept per match (storage bound). */
+export const LOG_LIMIT = 400;
 
 export const START_TROOPS = 4;
 /** Troops on each player's own Gate at the start (G-3). Free Gates start neutral and empty. */
@@ -51,7 +57,32 @@ export const PLANNING_MS = 30_000; // LOCKED: shared 30-second planning window
 export const RESOLUTION_MS = 9_000; // IMPL: time to play the reveal animation and read the report
 
 export type GamePhase = "planning" | "resolution" | "ended";
-export type EndReason = "turns" | "core" | "forfeit" | "players";
+/**
+ * core: Hold 3/3 at the CORE. forfeit: one active player left. draw: every active player agreed.
+ * players: everyone left (abandoned, no winner).
+ */
+export type EndReason = "core" | "forfeit" | "draw" | "players";
+
+/** A draw vote in progress (§4). It lasts until the end of the planning phase it was proposed in. */
+export interface DrawVote {
+  by: number;
+  turn: number;
+  /** Per seat: true accepted, false declined, null not answered (departed seats are ignored). */
+  votes: (boolean | null)[];
+}
+
+/** One line of the public match timeline shown on the Results screen. */
+export type MatchEvent =
+  | { turn: number; kind: "event"; event: EventId }
+  | { turn: number; kind: "gate"; seat: number; from: number | null; tile: number }
+  | { turn: number; kind: "core-capture"; seat: number; from: number | null }
+  | { turn: number; kind: "core-hold"; seat: number; hold: number }
+  | { turn: number; kind: "core-reset"; seat: number }
+  | { turn: number; kind: "pincer"; lead: number; supporter: number; tile: number }
+  | { turn: number; kind: "betrayal"; seat: number; against: number }
+  | { turn: number; kind: "mission"; seat: number }
+  | { turn: number; kind: "depart"; seat: number }
+  | { turn: number; kind: "draw-rejected"; seat: number };
 
 /** The CORE's holder and Hold progress (SPEC §9). Hold counts completed turns after the capture. */
 export interface CoreState {
@@ -71,7 +102,6 @@ export interface GameState {
    * for the whole turn (§A7). Absent in older stored matches (then: everyone not departed).
    */
   turnActive?: boolean[];
-  totalTurns: number;
   timeScale: number;
   turn: number;
   phase: GamePhase;
@@ -101,6 +131,14 @@ export interface GameState {
   lastMissionDone: number[];
   /** The event deck: entry i is turn i + 2's event. Private: only the current and next are shown. */
   events: EventId[];
+  /** Seed of the event deck's cycles (absent in older stored matches: 0). */
+  eventSeed?: number;
+  /** The draw vote in progress, if any. */
+  draw?: DrawVote | null;
+  /** Per seat: the first turn on which they may propose a draw again. */
+  drawAllowedFrom?: number[];
+  /** Public match timeline (missions are hidden from it until the results). */
+  log?: MatchEvent[];
 }
 
 export type Result = { ok: true } | { ok: false; error: string };
@@ -122,7 +160,7 @@ export const currentEvent = (g: GameState): EventId | null => eventOfTurn(g.even
  * and another turn follows. Null otherwise, so the deck is never shown early.
  */
 export function nextEvent(g: GameState): EventId | null {
-  if (g.phase !== "resolution" || g.pendingEnd || g.turn >= g.totalTurns) return null;
+  if (g.phase !== "resolution" || g.pendingEnd) return null;
   return eventOfTurn(g.events ?? [], g.turn + 1);
 }
 
@@ -134,20 +172,15 @@ function applyTurnStart(g: GameState) {
 }
 
 /** Small deterministic generator, so a game created without a random source is reproducible. */
-function seeded(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const seeded = seededRandom;
 
-/** `rand` deals the secret missions and then the event deck; the server passes a real random source. */
+/**
+ * `rand` deals the secret missions and then seeds the event deck; the server passes a real random
+ * source. There is no turn limit: the match runs until the CORE is won, a forfeit, a draw or
+ * everyone leaving.
+ */
 export function createGame(
   players: number,
-  totalTurns: number,
   now: number,
   timeScale = 1,
   rand: () => number = seeded(now),
@@ -163,11 +196,13 @@ export function createGame(
       territories[gate] = { owner: origin, troops: GATE_START_TROOPS };
   });
   const missions = dealMissions(players, rand).map((offered) => newMissionState(offered));
+  const eventSeed = Math.floor(rand() * 2 ** 32) >>> 0;
+  const events: EventId[] = [];
+  extendDeck(events, eventSeed, 2);
   return {
     players,
     boardVersion: BOARD_VERSION,
     turnActive: Array.from({ length: players }, () => true),
-    totalTurns,
     timeScale,
     turn: 1,
     phase: "planning",
@@ -187,8 +222,70 @@ export function createGame(
     pacts: newPactState(players),
     lastPacts: null,
     lastMissionDone: [],
-    events: dealEvents(totalTurns, rand),
+    events,
+    eventSeed,
+    draw: null,
+    drawAllowedFrom: Array.from({ length: players }, () => 1),
+    log: [],
   };
+}
+
+const logEvent = (g: GameState, e: MatchEvent) => {
+  const log = (g.log ??= []);
+  log.push(e);
+  if (log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT);
+};
+
+// --- Draw vote (FINAL LOCK §4) ----------------------------------------------------------------
+
+const activeSeats = (g: GameState) => [...Array(g.players).keys()].filter((s) => !g.departed[s]);
+
+/** Whether a seat may propose a draw now, or why not. */
+export function drawProblem(g: GameState, seat: number): string | null {
+  if (g.phase !== "planning") return "A draw can only be proposed during planning.";
+  if (!Number.isInteger(seat) || seat < 0 || seat >= g.players || g.departed[seat])
+    return "You are not playing in this match.";
+  if (g.draw) return "A draw vote is already open.";
+  const from = g.drawAllowedFrom?.[seat] ?? 1;
+  if (g.turn < from) return `You can propose a draw again on turn ${from}.`;
+  return null;
+}
+
+/** Propose a draw. The proposer's own vote is yes; every other active player must accept. */
+export function proposeDraw(g: GameState, seat: number, now: number): Result {
+  const p = drawProblem(g, seat);
+  if (p) return { ok: false, error: p };
+  g.draw = { by: seat, turn: g.turn, votes: Array.from({ length: g.players }, (_, s) => (s === seat ? true : null)) };
+  settleDraw(g, now);
+  return { ok: true };
+}
+
+/** Accept or decline the open draw vote. One decline ends the vote; the match continues. */
+export function voteDraw(g: GameState, seat: number, accept: boolean, now: number): Result {
+  if (!g.draw || g.phase !== "planning") return { ok: false, error: "There is no draw vote open." };
+  if (!Number.isInteger(seat) || seat < 0 || seat >= g.players || g.departed[seat])
+    return { ok: false, error: "You are not playing in this match." };
+  if (g.draw.votes[seat] !== null) return { ok: false, error: "You have already answered." };
+  g.draw.votes[seat] = accept;
+  settleDraw(g, now);
+  return { ok: true };
+}
+
+/** Rejected (or expired) draws put the proposer on cooldown; a unanimous one ends the match. */
+function settleDraw(g: GameState, now: number, expired = false) {
+  const d = g.draw;
+  if (!d) return;
+  const seats = activeSeats(g);
+  if (seats.some((s) => d.votes[s] === false) || expired) {
+    g.draw = null;
+    (g.drawAllowedFrom ??= Array.from({ length: g.players }, () => 1))[d.by] = g.turn + DRAW_COOLDOWN_TURNS;
+    logEvent(g, { turn: g.turn, kind: "draw-rejected", seat: d.by });
+    return;
+  }
+  if (seats.length >= 2 && seats.every((s) => d.votes[s] === true)) {
+    g.draw = null;
+    end(g, now, "draw");
+  }
 }
 
 const canPlan = (g: GameState, seat: number): Result => {
@@ -312,7 +409,10 @@ export function maybeResolveEarly(
 
 export function resolveNow(g: GameState, now: number, jointStrikes?: JointStrike[]): void {
   if (g.phase !== "planning") return;
+  // An unanswered draw vote expires with the planning phase (§4).
+  if (g.draw) settleDraw(g, now, true);
   const board = boardOf(g);
+  const coreBefore = { ...g.core };
   const active = g.departed.map((d) => !d);
   const result = resolveTurn({
     board,
@@ -325,8 +425,23 @@ export function resolveNow(g: GameState, now: number, jointStrikes?: JointStrike
   g.lastReport = result.report;
   g.orders = Array.from({ length: g.players }, emptySlots);
   g.locked = g.locked.map(() => false);
+  // Timeline: Gates and the CORE changing hands.
+  const layout = layoutOf(g);
+  for (const b of result.report.battles) {
+    if (b.captor === null) continue;
+    const kind = layout.tiles[b.target]!.kind;
+    if (kind === "gate") logEvent(g, { turn: g.turn, kind: "gate", seat: b.captor, from: b.defender, tile: b.target });
+    if (kind === "core") logEvent(g, { turn: g.turn, kind: "core-capture", seat: b.captor, from: b.defender });
+  }
+  for (const c of result.report.conquests)
+    if (c.winner !== null && layout.tiles[c.target]!.kind === "gate")
+      logEvent(g, { turn: g.turn, kind: "gate", seat: c.winner, from: null, tile: c.target });
   // §8 step 7: the CORE.
   updateCore(g);
+  if (g.core.holder !== null && g.core.holder === coreBefore.holder) {
+    if (g.core.hold > 0) logEvent(g, { turn: g.turn, kind: "core-hold", seat: g.core.holder, hold: g.core.hold });
+    else if (coreBefore.hold > 0) logEvent(g, { turn: g.turn, kind: "core-reset", seat: g.core.holder });
+  }
   if (g.core.hold >= CORE_HOLD_TO_WIN) g.pendingEnd = "core";
   // §8 step 8: missions. Anyone who has not chosen by the end of turn 1 keeps the first (I-23).
   for (const m of g.missions) if (m.chosen === null && m.offered[0]) m.chosen = m.offered[0];
@@ -338,9 +453,22 @@ export function resolveNow(g: GameState, now: number, jointStrikes?: JointStrike
     const home = g.territories[layoutOf(g).homes[seat]!]!;
     home.troops = Math.min(MAX_TROOPS, home.troops + MISSION_TROOPS);
     g.lastMissionDone.push(seat);
+    logEvent(g, { turn: g.turn, kind: "mission", seat });
   });
-  // §8 step 9: PACT outcomes and timers.
+  // §8 step 9: PACT outcomes and timers. A successful Pincer's supporter gains +1 troop at home.
   g.lastPacts = settleTurn(g.pacts, result.report.battles, g.turn);
+  for (const j of g.lastPacts.joint) {
+    if (j.outcome !== "captured") continue;
+    const lead = leadOf(j);
+    const supporter = lead === j.proposer ? j.partner : j.proposer;
+    logEvent(g, { turn: g.turn, kind: "pincer", lead, supporter, tile: j.target });
+    if (g.departed[supporter]) continue;
+    const home = g.territories[layout.homes[supporter]!]!;
+    if (home.owner === supporter) home.troops = Math.min(MAX_TROOPS, home.troops + PINCER_SUPPORT_TROOPS);
+  }
+  for (const b of g.lastPacts.betrayals) logEvent(g, { turn: g.turn, kind: "betrayal", seat: b.seat, against: b.against });
+  // The deck always covers the next turn, so it can be revealed with this report.
+  extendDeck(g.events, g.eventSeed ?? 0, g.turn + 1);
   g.phase = "resolution";
   g.phaseStartedAt = now;
   g.phaseEndsAt = now + Math.round(RESOLUTION_MS * g.timeScale);
@@ -370,11 +498,13 @@ export function advance(g: GameState, now: number): void {
     if (g.phase === "planning" && now >= g.phaseEndsAt) resolveNow(g, now);
     else if (g.phase === "resolution" && now >= g.phaseEndsAt) {
       if (g.pendingEnd) end(g, now, g.pendingEnd);
-      else if (g.turn >= g.totalTurns) end(g, now, "turns");
       else {
         g.turn += 1;
         g.turnActive = g.departed.map((d) => !d);
+        extendDeck(g.events, g.eventSeed ?? 0, g.turn + 1);
         applyTurnStart(g);
+        const ev = currentEvent(g);
+        if (ev) logEvent(g, { turn: g.turn, kind: "event", event: ev });
         g.phase = "planning";
         g.phaseStartedAt = now;
         g.phaseEndsAt = now + Math.round(PLANNING_MS * g.timeScale);
@@ -385,16 +515,9 @@ export function advance(g: GameState, now: number): void {
 
 function end(g: GameState, now: number, reason: EndReason) {
   g.pendingEnd = null;
-  g.winners =
-    reason === "core"
-      ? [g.core.holder!]
-      : reason === "forfeit"
-        ? [g.departed.indexOf(false)]
-        : reason === "turns"
-          ? standings(g)
-              .filter((r) => r.rank === 1 && !r.departed)
-              .map((r) => r.seat)
-          : [];
+  // The CORE is the only competitive win; a forfeit leaves the last player standing (§2, §4).
+  g.winners = reason === "core" ? [g.core.holder!] : reason === "forfeit" ? [g.departed.indexOf(false)] : [];
+  g.draw = null;
   g.phase = "ended";
   g.phaseStartedAt = now;
   g.phaseEndsAt = now;
@@ -431,30 +554,28 @@ export function depart(g: GameState, seat: number, now: number): void {
   if (g.core.holder === seat) g.core = { holder: null, hold: 0 };
   dropSeat(g.pacts, seat, g.turn);
   if (g.pendingEnd === "core" && g.core.hold < CORE_HOLD_TO_WIN) g.pendingEnd = null;
+  logEvent(g, { turn: g.turn, kind: "depart", seat });
   const active = g.departed.filter((d) => !d).length;
-  if (active === 1) end(g, now, "forfeit");
-  else if (active === 0) end(g, now, "players");
+  if (active === 1) return end(g, now, "forfeit");
+  if (active === 0) return end(g, now, "players");
+  // A draw vote: the proposer leaving cancels it; otherwise the remaining players may now all agree.
+  if (g.draw?.by === seat) g.draw = null;
+  else if (g.draw) settleDraw(g, now);
 }
 
-export interface Standing {
+/** Informational per-seat statistics for the results (FINAL LOCK §3: never decide a winner). */
+export interface SeatStats {
   seat: number;
   /** Territories owned, CORE excluded; 0 for a departed player (abandoned Home Base counts for nothing). */
   territories: number;
   troops: number;
   holdsCore: boolean;
-  /** SPEC §14: +1 per territory, +5 for the CORE, +3 for the mission, +2 per Pincer supporter win, −2 per betrayal. */
-  influence: number;
-  /** The mission term alone (secret until the results, I-24). */
-  missionInfluence: number;
-  /** The PACT terms alone (public). */
-  pactInfluence: number;
-  /** Pincers this seat supported that captured their target (+2 each). */
+  /** Pincers this seat supported that captured their target (+1 troop each). */
   pincerWins: number;
-  /** Truces this seat betrayed (−2 each). */
+  /** Truces this seat betrayed. */
   betrayals: number;
   departed: boolean;
   winner: boolean;
-  rank: number;
 }
 
 /** Territory, troop and CORE totals for one seat. A departed seat has none. */
@@ -471,48 +592,17 @@ export function seatTotals(
   };
 }
 
-/**
- * Standings (SPEC §14, I-20): a CORE or forfeit winner ranks first alone; everyone else by
- * Influence, then territories, then troops; exact equals share a rank; departed players rank last.
- */
-export function standings(g: GameState): Standing[] {
-  const decided =
-    g.endReason === "core" || g.endReason === "forfeit" ? new Set(g.winners) : new Set<number>();
-  const rows: Standing[] = [...Array(g.players).keys()].map((seat) => {
-    const t = seatTotals(g, seat);
+/** Per-seat statistics, in seat order. There is no ranking: only the CORE (or a forfeit) wins. */
+export function seatStats(g: GameState): SeatStats[] {
+  return [...Array(g.players).keys()].map((seat) => {
     const departed = g.departed[seat]!;
-    const missionInf = !departed && g.missions[seat]?.completedTurn != null ? MISSION_INFLUENCE : 0;
-    const pactInf = departed ? 0 : pactInfluence(g.pacts, seat);
     return {
       seat,
-      ...t,
-      influence: t.territories + (t.holdsCore ? CORE_INFLUENCE : 0) + missionInf + pactInf,
-      missionInfluence: missionInf,
-      pactInfluence: pactInf,
+      ...seatTotals(g, seat),
       pincerWins: departed ? 0 : (g.pacts.partnerWins[seat] ?? 0),
-      betrayals: departed ? 0 : g.pacts.betrayals.filter((b) => b.seat === seat).length,
+      betrayals: g.pacts.betrayals.filter((b) => b.seat === seat).length,
       departed,
-      winner: false,
-      rank: 0,
+      winner: g.phase === "ended" && g.winners.includes(seat),
     };
   });
-  const key = (r: Standing) => [
-    r.departed ? 1 : 0,
-    decided.has(r.seat) ? 0 : 1,
-    -r.influence,
-    -r.territories,
-    -r.troops,
-  ];
-  const sorted = [...rows].sort((a, b) => {
-    const ka = key(a);
-    const kb = key(b);
-    for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i]) return ka[i]! - kb[i]!;
-    return a.seat - b.seat;
-  });
-  sorted.forEach((r, i) => {
-    const prev = sorted[i - 1];
-    r.rank = prev && key(prev).every((v, j) => v === key(r)[j]) ? prev.rank : i + 1;
-  });
-  for (const r of rows) r.winner = g.phase === "ended" && g.winners.includes(r.seat);
-  return rows;
 }

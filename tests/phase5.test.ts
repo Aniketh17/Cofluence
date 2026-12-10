@@ -12,7 +12,7 @@ import {
   proposePact,
   resolveNow,
   setOrder,
-  standings,
+  seatStats,
   RESOLUTION_MS,
   type GameState,
 } from "../src/domain/conquest/game.ts";
@@ -24,6 +24,7 @@ import {
   type MissionId,
 } from "../src/domain/conquest/missions.ts";
 import { markedTraitors, truceInForce } from "../src/domain/conquest/pacts.ts";
+import type { EventId } from "../src/domain/conquest/events.ts";
 import type { Order } from "../src/domain/conquest/orders.ts";
 import { walkDistances } from "../src/domain/hex/fairness.ts";
 import { routeOf } from "../src/client/tutorial/lessons.ts";
@@ -32,7 +33,7 @@ const T0 = 7_000_000;
 /** These scenarios test missions and PACTs under the plain rules, so their games have no events. */
 const createGame = (...args: Parameters<typeof createDealtGame>) => {
   const g = createDealtGame(...args);
-  g.events = [];
+  g.events = Array.from({ length: 400 }, () => "calmWaters" as EventId); // no rule changes
   return g;
 };
 const COUNTS = [2, 3, 4, 5, 6] as const;
@@ -89,7 +90,7 @@ describe("secret missions (§11)", () => {
   });
 
   it("the choice is final, and whoever hasn't chosen by the end of turn 1 keeps the first mission", () => {
-    const g = createGame(3, 12, T0);
+    const g = createGame(3, T0);
     expect(chooseMission(g, 0, 1)).toEqual({ ok: true });
     expect(chooseMission(g, 0, 0).ok).toBe(false);
     expect(chooseMission(g, 1, 2).ok).toBe(false);
@@ -101,7 +102,7 @@ describe("secret missions (§11)", () => {
 
   it("Pathfinder: 5 neutral conquests complete it once, with +3 troops (8 maximum) and +3 Influence", () => {
     for (const n of COUNTS) {
-      const g = createGame(n, 20, T0);
+      const g = createGame(n, T0);
       assign(g, 0, "pathfinder");
       const L = getLayout(n);
       let guard = 0;
@@ -133,9 +134,9 @@ describe("secret missions (§11)", () => {
       }
       expect(g.missions[0]!.stats.conquered).toBeGreaterThanOrEqual(5);
       expect(g.missions[0]!.completedTurn).not.toBeNull();
-      const row = standings(g).find((r) => r.seat === 0)!;
-      expect(row.missionInfluence).toBe(3);
-      expect(row.influence).toBe(row.territories + 3);
+      const row = seatStats(g).find((r) => r.seat === 0)!;
+      expect(row).not.toHaveProperty("influence");
+      expect(row.winner).toBe(false); // a mission never wins the match
       // rewarded once only
       const done = g.missions[0]!.completedTurn;
       play(g, {});
@@ -145,7 +146,7 @@ describe("secret missions (§11)", () => {
   });
 
   it("the reward is capped at 8 troops on the Home Base", () => {
-    const g = createGame(2, 12, T0);
+    const g = createGame(2, T0);
     const L = getLayout(2);
     assign(g, 0, "vanguard");
     put(g, L.homes[0]!, 0, 7);
@@ -157,7 +158,7 @@ describe("secret missions (§11)", () => {
   });
 
   it("Raider, Breaker, Bulwark and Avenger count captures, fortified wins, repels and recaptures", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a, b } = strikeSpot(g);
     assign(g, 0, "raider");
     assign(g, 1, "bulwark");
@@ -192,7 +193,7 @@ describe("secret missions (§11)", () => {
   });
 
   it("Heartland and Vanguard are checked on the end-of-turn board", () => {
-    const g = createGame(2, 20, T0);
+    const g = createGame(2, T0);
     const L = getLayout(2);
     assign(g, 1, "heartland");
     for (const id of L.gates) put(g, id, null, 0); // count only the group built here
@@ -223,7 +224,7 @@ describe("secret missions (§11)", () => {
     it(`${n}P: every mission can be completed, and is rewarded once`, () => {
       for (const id of MISSION_IDS) {
         if (n === 2 && id === "diplomat") continue;
-        const g = createGame(n, 20, T0);
+        const g = createGame(n, T0);
         const L = getLayout(n);
         assign(g, 0, id);
         const { target, a, b } = strikeSpot(g);
@@ -310,17 +311,29 @@ describe("secret missions (§11)", () => {
         const done = m.completedTurn;
         play(g, {});
         expect(m.completedTurn).toBe(done);
-        expect(standings(g).find((r) => r.seat === 0)!.missionInfluence).toBe(3);
+        expect(g.log!.some((e) => e.kind === "mission" && e.seat === 0)).toBe(true);
       }
     });
 
-  it("missions stay private: a rival's mission term is not in the standings' public Influence", () => {
-    const g = createGame(2, 1, T0);
+  it("missions stay private: the public statistics carry no mission and no score", () => {
+    const g = createGame(2, T0);
     assign(g, 0, "vanguard");
     g.missions[0]!.stats.qualified = true;
     play(g, {});
-    const row = standings(g).find((r) => r.seat === 0)!;
-    expect(row.influence - row.missionInfluence).toBe(row.territories);
+    const row = seatStats(g).find((r) => r.seat === 0)!;
+    expect(row).not.toHaveProperty("mission");
+    expect(row).not.toHaveProperty("influence");
+  });
+
+  it("the mission reward is +3 troops on the Home Base, capped at 8", () => {
+    const g = createGame(2, T0);
+    const L = getLayout(2);
+    assign(g, 0, "vanguard");
+    g.missions[0]!.stats.qualified = true;
+    put(g, L.homes[0]!, 0, 7);
+    play(g, {});
+    expect(g.missions[0]!.completedTurn).not.toBeNull();
+    expect(g.territories[L.homes[0]!]!.troops).toBe(8);
   });
 });
 
@@ -351,7 +364,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Raider completes with a single capture", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a } = strikeSpot(g);
     assign(g, 0, "raider");
     put(g, a, 0, 8);
@@ -361,7 +374,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Bulwark: a repelled attack of 1 or 2 troops doesn't count; one of 3 does", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a } = strikeSpot(g);
     assign(g, 1, "bulwark");
     put(g, target, 1, 4);
@@ -378,7 +391,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Breaker: a fortified capture counts, and so does an unfortified garrison of 4", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a } = strikeSpot(g);
     assign(g, 0, "breaker");
     put(g, a, 0, 8);
@@ -389,7 +402,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Breaker: an unfortified garrison of 3 doesn't count", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a } = strikeSpot(g);
     assign(g, 0, "breaker");
     put(g, a, 0, 8);
@@ -401,7 +414,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Breaker: capturing the CORE never counts, fortified or held by 4+", () => {
-    const g = createGame(2, 20, T0);
+    const g = createGame(2, T0);
     const L = getLayout(2);
     assign(g, 0, "breaker");
     // turn 5: the CORE is open to attack (H-20); seat 0 is qualified (9 territories and the chain)
@@ -427,7 +440,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Avenger: capturing from a player who owned more territories at the start of the turn counts", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a, b } = strikeSpot(g);
     assign(g, 0, "avenger");
     put(g, a, 0, 8);
@@ -440,7 +453,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Avenger: capturing from a player with the same or fewer territories doesn't count", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a } = strikeSpot(g);
     assign(g, 0, "avenger");
     put(g, a, 0, 8);
@@ -453,7 +466,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Avenger: a recapture counts even when the captor is the larger player", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a, b } = strikeSpot(g);
     assign(g, 0, "avenger");
     put(g, target, 0, 2);
@@ -469,7 +482,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Diplomat completes with one successful Joint Strike, for both partners", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a, b } = strikeSpot(g);
     assign(g, 0, "diplomat");
     assign(g, 1, "diplomat");
@@ -484,7 +497,7 @@ describe("approved mission conditions (H-28)", () => {
   });
 
   it("Pathfinder: 6 CONQUERs are not enough, the 7th completes it", () => {
-    const g = createGame(2, 20, T0);
+    const g = createGame(2, T0);
     assign(g, 0, "pathfinder");
     g.missions[0]!.stats.conquered = 6;
     play(g, {});
@@ -499,7 +512,7 @@ describe("approved mission conditions (H-28)", () => {
 
 describe("PACTs (§10)", () => {
   function jointSetup() {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     const { target, a, b } = strikeSpot(g);
     put(g, target, 2, 6);
     put(g, a, 0, 6);
@@ -507,7 +520,7 @@ describe("PACTs (§10)", () => {
     return { g, target, a, b };
   }
 
-  it("a Joint Strike combines both partners' ATTACKs; the proposer takes it, the partner gains +2 Influence", () => {
+  it("a Joint Strike combines both partners' ATTACKs; the proposer takes it, the partner gains +1 troop at Home", () => {
     const { g, target, a, b } = jointSetup();
     expect(proposePact(g, 0, "joint", 1, target)).toEqual({ ok: true });
     const id = g.pacts.proposals[0]!.id;
@@ -519,9 +532,9 @@ describe("PACTs (§10)", () => {
     // 4 + 4 = 8 against 6: captured by the proposer with 2 survivors
     expect(g.territories[target]).toEqual({ owner: 0, troops: 2 + 1 /* growth */ });
     expect(g.lastPacts!.joint).toEqual([{ proposer: 0, partner: 1, target, lead: 0, outcome: "captured" }]);
-    const st = standings(g);
-    expect(st.find((r) => r.seat === 1)!.pactInfluence).toBe(2);
-    expect(st.find((r) => r.seat === 0)!.pactInfluence).toBe(0);
+    const st = seatStats(g);
+    expect(st.find((r) => r.seat === 1)!.pincerWins).toBe(1);
+    expect(st.find((r) => r.seat === 0)!.pincerWins).toBe(0);
     expect(g.missions[0]!.stats.jointWins).toBe(1);
     expect(g.missions[1]!.stats.jointWins).toBe(1);
   });
@@ -533,7 +546,7 @@ describe("PACTs (§10)", () => {
     play(g, { 0: [{ kind: "attack", from: a, to: target, count: 5 }] });
     expect(g.territories[target]!.owner).toBe(2);
     expect(g.lastPacts!.joint[0]!.outcome).toBe("partner-missing");
-    expect(standings(g).find((r) => r.seat === 1)!.pactInfluence).toBe(0);
+    expect(seatStats(g).find((r) => r.seat === 1)!.pincerWins).toBe(0);
   });
 
   it("rejects the CORE, Home Bases, neutral land, a partner's own land and 2-player games", () => {
@@ -551,7 +564,7 @@ describe("PACTs (§10)", () => {
       ok: false,
       error: "You need your own territory next to the target, with troops to send.",
     });
-    const two = createGame(2, 12, T0);
+    const two = createGame(2, T0);
     expect(proposePact(two, 0, "joint", 1, getLayout(2).homes[1]!).ok).toBe(false);
   });
 
@@ -574,7 +587,7 @@ describe("PACTs (§10)", () => {
     expect(proposePact(g, 0, "joint", 1, target)).toEqual({ ok: true });
   });
 
-  it("a Truce lasts 2 turns; attacking the partner is a public Betrayal: −2 Influence, 3-turn marker, Truce over", () => {
+  it("a Truce lasts 2 turns; attacking the partner is a public Betrayal: 3-turn marker, Truce over", () => {
     const { g, target, a } = jointSetup();
     put(g, target, 1, 2);
     expect(proposePact(g, 0, "truce", 1, null)).toEqual({ ok: true });
@@ -585,7 +598,7 @@ describe("PACTs (§10)", () => {
     expect(truceInForce(g.pacts, 0, 1, 2)).toBeTruthy();
     play(g, { 0: [{ kind: "attack", from: a, to: target, count: 4 }] });
     expect(g.lastPacts!.betrayals).toEqual([{ seat: 0, against: 1, turn: 2 }]);
-    expect(standings(g).find((r) => r.seat === 0)!.pactInfluence).toBe(-2);
+    expect(seatStats(g).find((r) => r.seat === 0)!.betrayals).toBe(1);
     expect(truceInForce(g.pacts, 0, 1, 3)).toBeUndefined();
     for (const turn of [3, 4, 5]) expect(markedTraitors(g.pacts, turn)).toEqual([0]);
     expect(markedTraitors(g.pacts, 6)).toEqual([]);
@@ -605,7 +618,7 @@ describe("PACTs (§10)", () => {
   });
 
   it("a departing player's proposals, strikes and Truces end", () => {
-    const g = createGame(4, 20, T0);
+    const g = createGame(4, T0);
     proposePact(g, 0, "truce", 1, null);
     answerPact(g, 1, g.pacts.proposals[0]!.id, true);
     proposePact(g, 2, "truce", 1, null);

@@ -7,14 +7,6 @@ export { MIN_PLAYERS, MAX_PLAYERS } from "./hex/layout.ts";
 /** LOCKED: 12 active or grace-reserved seats across the whole application. */
 export const GLOBAL_SEAT_CAP = 12;
 
-/** LOCKED (H-11): match lengths, chosen by the host before starting. */
-export type MatchConfig = "quick" | "standard" | "extended";
-export const MATCH_CONFIGS: Record<MatchConfig, { turns: number; label: string; blurb: string }> = {
-  quick: { turns: 12, label: "Quick", blurb: "12 turns · about 8 minutes" },
-  standard: { turns: 16, label: "Standard", blurb: "16 turns · about 11 minutes" },
-  extended: { turns: 20, label: "Extended", blurb: "20 turns · about 14 minutes" },
-};
-
 export const REMATCH_MS = 30_000;
 export const GRACE_MS = 120_000; // two-minute reconnection grace
 export const ROOM_IDLE_EXPIRY_MS = 15 * 60_000;

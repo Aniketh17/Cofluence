@@ -5,47 +5,26 @@ import { COLORS } from "../../domain/constants.ts";
 import { getLayout, orientLayout } from "../../domain/hex/layout.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import type { MatchResults, RoomView } from "../../shared/view.ts";
-import { HexMap } from "../map/HexMap.tsx";
-import { seatStyle, tileName } from "../play/describe.ts";
+import { HexMap, type MapPin } from "../map/HexMap.tsx";
+import { describeTimeline, roman, seatStyle, tileName } from "../play/describe.ts";
 import { Avatar } from "../components/Avatar.tsx";
-import { AnimatedNumber, Btn, Ring } from "../components/ui.tsx";
+import { Btn, Ring } from "../components/ui.tsx";
 import { useRemaining } from "../lib/clock.ts";
 import { MISSIONS } from "../../domain/conquest/missions.ts";
 import { sfx } from "../lib/sfx.ts";
 
 const END_TEXT: Record<MatchResults["endReason"], string> = {
-  core: "CORE victory: held for 3 turns",
-  turns: "All turns played: highest Influence wins",
-  forfeit: "Won by forfeit: every other player left",
-  players: "Ended: every player left",
+  core: "CORE victory",
+  forfeit: "Won by forfeit",
+  draw: "Draw agreed",
+  players: "Match abandoned",
 };
 
-/** Where a player's Influence came from (SPEC §14), from the server's standings. */
-function Breakdown({ p }: { p: MatchResults["standings"][number] }) {
-  const pincers = p.pincerWins ?? 0;
-  const betrayals = p.betrayals ?? 0;
-  const otherPact = p.pactInfluence - 2 * pincers + 2 * betrayals;
-  const parts: [string, number][] = [
-    [`${p.territories} territories`, p.territories],
-    ["CORE", p.holdsCore ? 5 : 0],
-    ["Mission", p.missionInfluence],
-    [`${pincers} Pincer${pincers === 1 ? "" : "s"} supported`, 2 * pincers],
-    [`${betrayals} betrayal${betrayals === 1 ? "" : "s"}`, -2 * betrayals],
-    ["PACTs", otherPact],
-  ];
-  return (
-    <span className="res-breakdown" aria-label="Influence breakdown">
-      {parts
-        .filter(([, v], i) => i === 0 || v !== 0)
-        .map(([label, v]) => (
-          <span key={label} className={`chip${v < 0 ? " is-neg" : ""}`}>
-            {label} {v >= 0 ? "+" : "−"}
-            {Math.abs(v)}
-          </span>
-        ))}
-    </span>
-  );
-}
+const WHY_TEXT: Record<Exclude<MatchResults["endReason"], "core">, string> = {
+  forfeit: "Every other player left the match, so the last player standing wins by forfeit.",
+  draw: "Every active player accepted a draw. The match ended with no winner.",
+  players: "Every player left the match. It was closed with no winner.",
+};
 
 export function Results({
   view,
@@ -86,16 +65,27 @@ export function Results({
     );
   }
 
-  const ranked = [...r.standings].sort((a, b) => a.rank - b.rank || a.seat - b.seat);
-  const winners = ranked.filter((p) => p.winner);
-  const iWon = winners.some((w) => w.id === view.you);
-  const seats = [...r.standings]
-    .sort((a, b) => a.seat - b.seat)
-    .map((p) => ({ ...seatStyle(p), faded: p.departed }));
+  const bySeat = [...r.standings].sort((a, b) => a.seat - b.seat);
+  const winner = bySeat.find((p) => p.winner) ?? null;
+  const iWon = winner?.id === view.you;
+  const seats = bySeat.map((p) => ({ ...seatStyle(p), faded: p.departed }));
+  const players = [...bySeat].sort((a, b) => Number(b.winner) - Number(a.winner) || a.seat - b.seat);
+  const timeline = r.timeline ?? [];
+  const captured = winner
+    ? [...timeline].reverse().find((e) => e.kind === "core-capture" && e.seat === winner.seat)
+    : undefined;
+  const route = new Set(r.coreRoute ?? []);
+  const pins: MapPin[] =
+    r.endReason === "core" && winner
+      ? [
+          ...(r.coreGate !== null && r.coreGate !== undefined ? [{ id: r.coreGate, text: "Gate", tone: "capture" as const }] : []),
+          { id: layout.coreId, text: "CORE", tone: "hold" as const },
+        ]
+      : [];
 
   return (
     <div className="results">
-      <Confetti colors={winners.map((w) => COLORS[w.color].hex)} />
+      {winner && <Confetti colors={[COLORS[winner.color].hex]} />}
       <motion.section
         className="results-hero"
         initial={{ opacity: 0, y: 30 }}
@@ -103,89 +93,76 @@ export function Results({
         transition={{ type: "spring", stiffness: 160, damping: 20 }}
       >
         <span className="eyebrow">{END_TEXT[r.endReason]}</span>
-        <div className="winner-avatars">
-          {winners.map((w, i) => (
+        {winner && (
+          <div className="winner-avatars">
             <motion.div
-              key={w.id}
               className="winner-avatar"
               initial={{ scale: 0, rotate: -30 }}
               animate={{ scale: 1, rotate: 0 }}
-              transition={{ delay: 0.3 + i * 0.15, type: "spring", stiffness: 220, damping: 14 }}
+              transition={{ delay: 0.3, type: "spring", stiffness: 220, damping: 14 }}
             >
               <Crown className="winner-crown" size={34} />
-              <Avatar color={w.color} emblem={w.emblem} size={96} />
+              <Avatar color={winner.color} emblem={winner.emblem} size={96} />
             </motion.div>
-          ))}
-        </div>
-        <h1>
-          {winners.length === 0
-            ? "No winner"
-            : iWon
-              ? winners.length > 1
-                ? "You share first place!"
-                : "You win!"
-              : `${winners.map((w) => w.name).join(" & ")} ${winners.length > 1 ? "share first place" : "wins"}!`}
-        </h1>
-        {r.endReason === "core" && winners[0] && (
-          <p className="core-why">
-            <b>{winners[0].name}</b> took the CORE and kept it for 3 turn ends in a row while still qualified:
-            at least 9 territories
-            {r.coreGate !== null && r.coreGate !== undefined ? (
-              <>
-                {" "}
-                and <b>{tileName(layout, r.coreGate, seats)}</b>, a captured Gate joined to their Home Base
-              </>
-            ) : (
-              " and a usable Gate joined to their Home Base"
-            )}
-            .
-          </p>
+          </div>
         )}
+        <h1>
+          {!winner
+            ? r.endReason === "draw"
+              ? "A draw"
+              : "No winner"
+            : iWon
+              ? "You win!"
+              : `${winner.name} wins!`}
+        </h1>
+        {winner && <p className="results-faction">{COLORS[winner.color].name}</p>}
+        <p className="core-why">
+          {r.endReason === "core" && winner ? (
+            <>
+              <b>{winner.name}</b> qualified with {r.coreTerritories ?? winner.territories} territories
+              {r.coreGate !== null && r.coreGate !== undefined && (
+                <>
+                  {" "}
+                  and <b>{tileName(layout, r.coreGate, seats)}</b>, joined to their Home Base by an unbroken
+                  route of {route.size} territories
+                </>
+              )}
+              , stormed the CORE{captured ? ` on turn ${captured.turn}` : ""} and held it for 3 turn ends in a
+              row.
+            </>
+          ) : (
+            WHY_TEXT[r.endReason as Exclude<MatchResults["endReason"], "core">]
+          )}
+        </p>
         <p className="muted">
-          {r.turnsPlayed} of {r.totalTurns} turns · {r.players} players · Influence: +1 per territory, +5 for
-          the CORE, +3 for a mission, +2 per Pincer supported, −2 per betrayal
+          {r.turnsPlayed} turns · {r.players} players
         </p>
       </motion.section>
 
       <div className="results-grid">
-        <section className="panel panel-pad results-rank">
-          <h2>Final standings</h2>
-          <ol>
-            {ranked.map((p, i) => (
-              <motion.li
-                key={p.id}
-                className={`${p.winner ? "is-winner" : ""}${p.id === view.you ? " is-you" : ""}${p.departed ? " is-out" : ""}`}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.5 + i * 0.08 }}
-              >
-                <span className="rank-no">{p.departed ? "–" : p.rank}</span>
-                <Avatar color={p.color} emblem={p.emblem} size={40} />
-                <div className="rank-main">
-                  <strong>
-                    {p.name}
-                    {p.id === view.you && <span className="muted"> (you)</span>}
-                  </strong>
-                  <span className="rank-break">
-                    {p.territories} territories · {p.troops} troops
-                    {p.holdsCore && <b className="gold"> · holds the CORE</b>}
-                    {p.departed && <span className="muted"> · forfeited</span>}
-                    {p.mission && (
-                      <span className={`res-mission${p.missionDone ? " is-done" : ""}`}>
-                        <br />
-                        Mission: {MISSIONS[p.mission].name} {p.missionDone ? "✓ +3" : "(not completed)"}
-                      </span>
-                    )}
-                  </span>
-                  {!p.departed && <Breakdown p={p} />}
-                </div>
-                <span className="rank-score" style={{ color: COLORS[p.color].deep }} title="Influence">
-                  <AnimatedNumber value={p.influence} />
-                </span>
-              </motion.li>
-            ))}
-          </ol>
-        </section>
+        {r.endReason === "core" && winner && (
+          <section className="panel panel-pad results-core">
+            <h2>How the CORE was won</h2>
+            <ol className="core-steps">
+              <li className="done">
+                <b>Territory</b> {r.coreTerritories ?? winner.territories} held (9 needed)
+              </li>
+              <li className="done">
+                <b>Gate</b>{" "}
+                {r.coreGate !== null && r.coreGate !== undefined ? tileName(layout, r.coreGate, seats) : "a usable Gate"}
+              </li>
+              <li className="done">
+                <b>Route</b> {route.size} territories from Home Base to the Gate, unbroken
+              </li>
+              <li className="done">
+                <b>Capture</b> {captured ? `turn ${captured.turn}` : "taken from the Gate across its bridge"}
+              </li>
+              <li className="done">
+                <b>Hold</b> III of III turn ends
+              </li>
+            </ol>
+          </section>
+        )}
 
         <section className="panel panel-pad results-board">
           <h2>Final board</h2>
@@ -194,7 +171,63 @@ export function Results({
             territories={r.board}
             seats={seats}
             coreHold={r.core.holder !== null ? { seat: r.core.holder, hold: r.core.hold } : null}
+            highlight={route.size ? { ids: route, tone: "conquer" } : null}
+            pins={pins}
           />
+          {route.size > 0 && <p className="muted tiny">Highlighted: the winner's route from Home Base to the Gate.</p>}
+        </section>
+
+        <section className="panel panel-pad results-rank">
+          <h2>Players</h2>
+          <p className="muted tiny">For information only: the CORE alone decides the winner.</p>
+          <ol>
+            {players.map((p, i) => (
+              <motion.li
+                key={p.id}
+                className={`${p.winner ? "is-winner" : ""}${p.id === view.you ? " is-you" : ""}${p.departed ? " is-out" : ""}`}
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: 0.5 + i * 0.08 }}
+              >
+                <span className="rank-no">{p.winner ? <Crown size={16} /> : ""}</span>
+                <Avatar color={p.color} emblem={p.emblem} size={40} />
+                <div className="rank-main">
+                  <strong>
+                    {p.name}
+                    {p.id === view.you && <span className="muted"> (you)</span>}
+                  </strong>
+                  <span className="rank-break">
+                    {COLORS[p.color].name} · {p.territories} territories · {p.troops} troops
+                    {p.pincerWins > 0 && <> · {p.pincerWins} Pincer{p.pincerWins === 1 ? "" : "s"} supported</>}
+                    {p.betrayals > 0 && <> · {p.betrayals} betrayal{p.betrayals === 1 ? "" : "s"}</>}
+                    {p.departed && <span className="muted"> · left</span>}
+                    {p.mission && (
+                      <span className={`res-mission${p.missionDone ? " is-done" : ""}`}>
+                        <br />
+                        Mission: {MISSIONS[p.mission].name} {p.missionDone ? "✓ completed" : "(not completed)"}
+                      </span>
+                    )}
+                  </span>
+                </div>
+              </motion.li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="panel panel-pad results-timeline">
+          <h2>Timeline</h2>
+          {timeline.length === 0 ? (
+            <p className="muted">No notable events.</p>
+          ) : (
+            <ol className="timeline">
+              {timeline.map((e, i) => (
+                <li key={i} className={`tl-${e.kind}`}>
+                  <span className="tl-turn">{roman(e.turn)}</span>
+                  <span>{describeTimeline(e, layout, seats)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
         </section>
 
         <section className="panel panel-pad results-rematch">

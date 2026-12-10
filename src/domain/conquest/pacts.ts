@@ -7,15 +7,13 @@
  * Pincer (GATE_REDESIGN.md §A7): the two partners must be the target owner's two neighbours in the
  * seating ring (departed seats skipped; the ring is fixed at the start of the turn), each with an
  * own territory next to the target that can attack it. The lead, agreed in the proposal, takes the
- * territory; the supporter gains +2 Influence if it falls.
+ * territory; the supporter gains +1 troop on their Home Base if it falls (FINAL LOCK §6).
  */
 import type { BattleReport, JointStrike } from "./resolve.ts";
 import { validTargets, type BoardState } from "./targets.ts";
 
 export type PactKind = "joint" | "truce";
 
-export const PARTNER_INFLUENCE = 2;
-export const BETRAYAL_INFLUENCE = -2;
 /** A Truce covers the turn it is accepted and the next one (2 turns, I-25). */
 export const TRUCE_TURNS = 2;
 /** A Betrayal marker shows for 3 turns after the betrayal (SPEC §10). */
@@ -59,7 +57,7 @@ export interface PactState {
   /** Turn of the last accepted Joint Strike per unordered pair, key "a-b" with a < b. */
   lastJoint: Record<string, number>;
   betrayals: Betrayal[];
-  /** Pincers joined as the supporter that captured their target, per seat (+2 Influence each). */
+  /** Pincers joined as the supporter that captured their target, per seat (statistics). */
   partnerWins: number[];
 }
 
@@ -300,10 +298,6 @@ export function dropSeat(p: PactState, seat: number, turn: number): void {
 /** The seat that takes a Pincer's target: its agreed lead (the proposer in older stored matches). */
 export const leadOf = (js: JointStrike): number => js.lead ?? js.proposer;
 
-/** PACT terms of Influence (SPEC §14): +2 per Pincer won as the supporter, −2 per betrayal. */
-export const pactInfluence = (p: PactState, seat: number): number =>
-  PARTNER_INFLUENCE * (p.partnerWins[seat] ?? 0) +
-  BETRAYAL_INFLUENCE * p.betrayals.filter((b) => b.seat === seat).length;
 
 /** Seats wearing a Betrayal marker on this turn. */
 export const markedTraitors = (p: PactState, turn: number): number[] => [

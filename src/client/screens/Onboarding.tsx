@@ -51,19 +51,19 @@ const SLIDES = [
   },
   {
     title: "The road to the CORE",
-    body: "Own 9 territories and capture a Gate that isn't your own region's, joined to your Home Base by your land. From turn 5, attack the CORE from that Gate across its bridge: its guardian has 6 troops. Hold it, still qualified, for 3 turns and you win. Otherwise, after the last turn, the most Influence wins.",
+    body: "Own 9 territories and capture a Gate that isn't your own region's, joined to your Home Base by your land. From turn 5, attack the CORE from that Gate across its bridge: its guardian has 6 troops. Hold it, still qualified, for 3 turns and you win. There is no turn limit: the CORE is the only way to win.",
     art: "core",
   },
   {
     title: "Missions and PACTs",
-    body: "At the start you pick one of two secret missions: complete it for +3 Influence and +3 troops. During planning you can propose PACTs: a Pincer lets the two neighbours of a player in the seating ring combine their attacks on one of that player's territories, and a Truce promises two turns of peace. Breaking a Truce is a public Betrayal. From turn 2, a public event changes one rule each turn.",
+    body: "At the start you pick one of two secret missions: complete it for +3 troops on your Home Base. During planning you can propose PACTs: a Pincer lets the two neighbours of a player in the seating ring combine their attacks on one of that player's territories, and a Truce promises two turns of peace. Breaking a Truce is a public Betrayal. From turn 2, a public event changes one rule each turn.",
     art: "pacts",
   },
 ];
 
 function Art({ kind }: { kind: string }) {
   const layout = useMemo(() => getLayout(2), []);
-  const board = useMemo(() => createGame(2, 12, 0, 1).territories, []);
+  const board = useMemo(() => createGame(2, 0, 1).territories, []);
   if (kind === "board")
     return <HexMap layout={layout} territories={board} seats={DEMO_SEATS} focusSeat={0} />;
   const icons = {
@@ -276,7 +276,7 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             keep the first). Only you can see it until the results.
           </li>
           <li>
-            Completing it once gives <b>+3 Influence</b> and <b>+3 troops</b> on your Home Base (up to 8).
+            Completing it once gives <b>+3 troops</b> on your Home Base (up to 8). Missions are optional challenges and never decide the winner.
           </li>
         </ul>
         <dl className="rules-events">
@@ -322,13 +322,13 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             against one of that rival's territories (never a Home Base, the CORE or neutral land), and each
             needs their own territory next to it with troops. You agree who leads when it is accepted. Both
             place an ATTACK on it from their own land, using one order each, and the forces combine into one
-            side. On a capture the lead takes the territory and the supporter gains +2 Influence; both count it
+            side. On a capture the lead takes the territory and the supporter gains +1 troop on their Home Base (up to 8); both count it
             for missions. If either half is missing, the other fights alone with no reward. One Pincer per
             player per turn, never the same pair two turns in a row, and none in 2-player matches.
           </li>
           <li>
             <b>Truce:</b> no attacks between the two of you for this turn and the next. It isn't enforced:
-            attacking your Truce partner is a public <b>Betrayal</b>, −2 Influence and a marker for 3 turns.
+            attacking your Truce partner is a public <b>Betrayal</b>, shown as a marker for 3 turns.
           </li>
           <li>
             At most one accepted Pincer and one Truce per player per turn; a Truce partner can't use your Gates or troops. A PACT never adds orders or
@@ -367,10 +367,8 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             Hold 3/3 wins at once. If any condition breaks, Hold goes back to 0.
           </li>
           <li>
-            Otherwise, after the last turn, the most <b>Influence</b> wins: +1 per territory, +5 for holding
-            the CORE, +3 for your completed mission, +2 per Pincer you joined as the supporter that
-            captured its target, −2 per betrayal. Ties go to more territories, then more troops, then a shared
-            win.
+            <b>No turn limit.</b> The match goes on until someone wins at the CORE. Territory and troop
+            counts are shown for information only and never decide a winner.
           </li>
           <li>Home Bases can never be attacked, so nobody is eliminated by play.</li>
           <li>

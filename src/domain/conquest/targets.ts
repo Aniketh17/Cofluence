@@ -57,6 +57,24 @@ export function connectedToHome(s: BoardState, seat: number): Set<number> {
   return seen;
 }
 
+/** A shortest route from the seat's Home Base to `target` through its own territory (Home Base first); [] if none. */
+export function routeWithin(s: BoardState, seat: number, target: number): number[] {
+  const home = s.layout.homes[seat]!;
+  const prev = new Map<number, number>([[home, -1]]);
+  const queue = [home];
+  for (let i = 0; i < queue.length && !prev.has(target); i++) {
+    for (const n of s.layout.adjacency[queue[i]!]!) {
+      if (n === s.layout.coreId || prev.has(n) || !owns(s, seat, n)) continue;
+      prev.set(n, queue[i]!);
+      queue.push(n);
+    }
+  }
+  if (!prev.has(target)) return [];
+  const path = [target];
+  while (path[path.length - 1] !== home) path.push(prev.get(path[path.length - 1]!)!);
+  return path.reverse();
+}
+
 /**
  * Eligible Gates (GATE_REDESIGN.md §A2): Gates this seat owns, may use (never the Gate of its own
  * original region; a Free Gate is usable by its controller), and has joined to its Home Base by

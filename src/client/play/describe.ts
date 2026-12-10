@@ -3,7 +3,8 @@ import { COLORS } from "../../domain/constants.ts";
 import { gateOriginOf, type BoardLayout } from "../../domain/hex/layout.ts";
 import type { Order } from "../../domain/conquest/orders.ts";
 import { FORTIFY_BONUS, fight, type BattleReport } from "../../domain/conquest/resolve.ts";
-import { fortifyBonusFor, sideModifierFor, type EventId } from "../../domain/conquest/events.ts";
+import { EVENTS, fortifyBonusFor, sideModifierFor, type EventId } from "../../domain/conquest/events.ts";
+import type { MatchEvent } from "../../domain/conquest/game.ts";
 import type { SeatView } from "../../shared/view.ts";
 import type { SeatStyle } from "../map/HexMap.tsx";
 import { FACILITY_NAMES } from "../map/TileArt.tsx";
@@ -96,4 +97,47 @@ export function describeBattle(
   if (b.captor !== null)
     return `${seats[b.captor]?.name} captured ${place} (${sides} vs ${def}), ${b.after} moved in.`;
   return `${place} held (${sides} vs ${def}).`;
+}
+
+/** Roman numerals for turn counts and Hold progress (1 to 3999; anything else as digits). */
+export function roman(n: number): string {
+  if (!Number.isInteger(n) || n < 1 || n > 3999) return String(n);
+  const table: [number, string][] = [
+    [1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"],
+    [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"],
+  ];
+  let out = "";
+  for (const [v, s] of table) while (n >= v) { out += s; n -= v; }
+  return out;
+}
+
+/** One line of the public match timeline (SPEC §15), in plain language. */
+export function describeTimeline(
+  e: MatchEvent,
+  layout: BoardLayout,
+  seats: readonly { name: string }[],
+): string {
+  const who = (s: number) => seats[s]?.name ?? `Player ${s + 1}`;
+  switch (e.kind) {
+    case "event":
+      return `Event: ${EVENTS[e.event].name}`;
+    case "gate":
+      return `${who(e.seat)} took ${tileName(layout, e.tile, seats)}${e.from !== null ? ` from ${who(e.from)}` : ""}`;
+    case "core-capture":
+      return `${who(e.seat)} captured the CORE${e.from !== null ? ` from ${who(e.from)}` : ""}`;
+    case "core-hold":
+      return `${who(e.seat)} held the CORE: Hold ${e.hold} of 3`;
+    case "core-reset":
+      return `${who(e.seat)}'s Hold reset to 0`;
+    case "pincer":
+      return `Pincer: ${who(e.lead)} took ${tileName(layout, e.tile, seats)} with ${who(e.supporter)}'s support`;
+    case "betrayal":
+      return `${who(e.seat)} broke their Truce with ${who(e.against)}`;
+    case "mission":
+      return `${who(e.seat)} completed their mission`;
+    case "depart":
+      return `${who(e.seat)} left the match`;
+    case "draw-rejected":
+      return `A draw proposed by ${who(e.seat)} was not agreed`;
+  }
 }

@@ -208,7 +208,7 @@ export function buildLessons(): Lesson[] {
       },
     ],
     after:
-      "Your 5 and Ally's 4 combine into one side: 9 against 6. You led, so you take the territory; Ally, the supporter, gains +2 Influence, and both count it for missions. If either half had been missing, the other would have fought alone with no reward. A Truce is the other PACT: no attacks between two players for 2 turns, and breaking it is a public Betrayal (−2 Influence).",
+      "Your 5 and Ally's 4 combine into one side: 9 against 6. You led, so you take the territory; Ally, the supporter, gains +1 troop on their Home Base, and both count it for missions. If either half had been missing, the other would have fought alone with no reward. A Truce is the other PACT: no attacks between two players for 2 turns, and breaking it is a public Betrayal marker.",
   });
 
   // CORE: qualified (9 territories with an unbroken route to the Gate), Gate stacked to 8, turn 5.
@@ -241,7 +241,7 @@ export function buildLessons(): Lesson[] {
   add({
     id: "done",
     title: "Ready to play",
-    task: "One more thing: at the start of a match you choose one of two secret missions, worth +3 Influence and +3 troops once completed. If nobody wins at the CORE, the most Influence wins after the last turn.",
+    task: "One more thing: at the start of a match you choose one of two secret missions, worth +3 troops on your Home Base once completed. There is no turn limit: the match goes on until someone holds the CORE for 3 turns.",
     board: cb,
     turn: CORE_OPENS_TURN,
     command: null,

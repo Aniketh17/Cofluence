@@ -3,14 +3,12 @@ import {
   COLOR_IDS,
   GRACE_MS,
   factionEmblem,
-  MATCH_CONFIGS,
   MAX_PLAYERS,
   MIN_PLAYERS,
   REMATCH_MS,
   ROOM_IDLE_EXPIRY_MS,
   type ColorId,
   type EmblemId,
-  type MatchConfig,
 } from "../domain/constants.ts";
 import {
   advance,
@@ -23,7 +21,9 @@ import {
   proposePact,
   setLocked,
   setOrder,
-  standings,
+  seatStats,
+  proposeDraw,
+  voteDraw,
   pincerReadiness,
   turnRing,
   versionOf,
@@ -43,7 +43,7 @@ import {
 } from "../shared/protocol.ts";
 import type { MatchResults, MatchView, PlayerId, RoomView } from "../shared/view.ts";
 import { missionProgress } from "../domain/conquest/missions.ts";
-import { qualification } from "../domain/conquest/targets.ts";
+import { qualification, routeWithin, territoryCount } from "../domain/conquest/targets.ts";
 import { markedTraitors, truceInForce } from "../domain/conquest/pacts.ts";
 import { ORIENTATIONS } from "../domain/hex/layout.ts";
 
@@ -78,7 +78,6 @@ interface RoomState {
   timeScale: number;
   hostId: PlayerId;
   members: Member[];
-  config: MatchConfig;
   stage: "lobby" | "match" | "results";
   match: RoomMatch | null;
   rematch: { endsAt: number; votes: Record<PlayerId, boolean> } | null;
@@ -161,7 +160,6 @@ export class RoomObject extends DurableObject<Env> {
       timeScale,
       hostId: "",
       members: [],
-      config: "standard",
       stage: "lobby",
       match: null,
       rematch: null,
@@ -357,11 +355,6 @@ export class RoomObject extends DurableObject<Env> {
         if (s.stage !== "lobby") r = { ok: false, error: "Not in the lobby." };
         else m.ready = msg.ready;
         break;
-      case "config":
-        if (s.stage !== "lobby") r = { ok: false, error: "Not in the lobby." };
-        else if (s.hostId !== pid) r = { ok: false, error: "Only the host can change the match length." };
-        else s.config = msg.config;
-        break;
       case "start":
         r = this.startMatch(pid, now);
         break;
@@ -403,6 +396,17 @@ export class RoomObject extends DurableObject<Env> {
           s.match && seat >= 0
             ? answerPact(s.match.game, seat, msg.id, msg.accept)
             : { ok: false, error: "No match." };
+        break;
+      }
+      case "draw": {
+        const seat = this.seatOf(pid);
+        const g = s.match?.game;
+        r =
+          !g || seat < 0
+            ? { ok: false, error: "No match." }
+            : msg.action === "propose"
+              ? proposeDraw(g, seat, now)
+              : voteDraw(g, seat, msg.action === "accept", now);
         break;
       }
       case "pactWithdraw": {
@@ -454,7 +458,7 @@ export class RoomObject extends DurableObject<Env> {
       [seatIds[i], seatIds[j]] = [seatIds[j]!, seatIds[i]!];
     }
     s.match = {
-      game: createGame(live.length, MATCH_CONFIGS[s.config].turns, now, s.timeScale, () => {
+      game: createGame(live.length, now, s.timeScale, () => {
         return crypto.getRandomValues(new Uint32Array(1))[0]! / 4294967296;
       }),
       seatIds,
@@ -664,7 +668,6 @@ export class RoomObject extends DurableObject<Env> {
       you: pid,
       hostId: s.hostId,
       stage: s.stage,
-      config: s.config,
       serverNow: now,
       members: s.members
         .filter((m) => !m.departed)
@@ -703,7 +706,7 @@ export class RoomObject extends DurableObject<Env> {
   private matchView(m: RoomMatch, pid: PlayerId, connected: Set<PlayerId>): MatchView {
     const s = this.state!;
     const g = m.game;
-    const rows = standings(g);
+    const rows = seatStats(g);
     const mySeat = m.seatIds.indexOf(pid);
     const traitors = markedTraitors(g.pacts, g.turn);
     const mine = mySeat >= 0 ? g.missions[mySeat]! : null;
@@ -715,7 +718,6 @@ export class RoomObject extends DurableObject<Env> {
       event: currentEvent(g),
       nextEvent: nextEvent(g),
       turn: g.turn,
-      totalTurns: g.totalTurns,
       phase: g.phase,
       phaseStartedAt: g.phaseStartedAt,
       phaseEndsAt: g.phaseEndsAt,
@@ -734,8 +736,6 @@ export class RoomObject extends DurableObject<Env> {
           graceUntil: connected.has(id) ? null : mem.graceUntil,
           territories: rows[seat]!.territories,
           troops: rows[seat]!.troops,
-          // A rival's secret mission term stays hidden until the results (I-24).
-          influence: rows[seat]!.influence - (seat === mySeat ? 0 : rows[seat]!.missionInfluence),
           traitor: traitors.includes(seat),
         };
       }),
@@ -745,6 +745,7 @@ export class RoomObject extends DurableObject<Env> {
       pendingEnd: g.pendingEnd,
       truces: g.pacts.truces.filter((t) => truceInForce(g.pacts, t.a, t.b, g.turn) === t),
       lastPacts: g.lastPacts,
+      draw: g.draw ? { by: g.draw.by, votes: g.draw.votes.slice() } : null,
       // PRIVATE: only the viewer's own orders, mission and PACT business, never anyone else's.
       me:
         mySeat >= 0 && mine
@@ -764,6 +765,7 @@ export class RoomObject extends DurableObject<Env> {
                 joint: g.pacts.joint.find((j) => j.proposer === mySeat || j.partner === mySeat) ?? null,
                 pincerReady: pincerReadiness(g, mySeat),
               },
+              drawAllowedFrom: g.drawAllowedFrom?.[mySeat] ?? 1,
             }
           : null,
     };
@@ -772,20 +774,22 @@ export class RoomObject extends DurableObject<Env> {
   private computeResults(m: RoomMatch): MatchResults {
     const s = this.state!;
     const g = m.game;
+    const board = boardOf(g);
+    const winner = g.endReason === "core" ? (g.winners[0] ?? null) : null;
+    const coreGate = winner !== null ? (qualification(board, winner).gates[0] ?? null) : null;
     return {
       players: g.players,
       boardVersion: versionOf(g),
       orientation: m.orientation ?? 0,
       turnsPlayed: g.turn,
-      totalTurns: g.totalTurns,
-      endReason: g.endReason ?? "turns",
+      endReason: g.endReason ?? "players",
       board: g.territories,
       core: g.core,
-      coreGate:
-        g.endReason === "core" && g.winners.length > 0
-          ? (qualification(boardOf(g), g.winners[0]!).gates[0] ?? null)
-          : null,
-      standings: standings(g).map((r) => {
+      coreGate,
+      coreRoute: coreGate !== null ? routeWithin(board, winner!, coreGate) : [],
+      coreTerritories: winner !== null && g.endReason === "core" ? territoryCount(board, winner) : null,
+      timeline: g.log ?? [],
+      standings: seatStats(g).map((r) => {
         const mem = s.members.find((x) => x.id === m.seatIds[r.seat])!;
         const mission = g.missions[r.seat]!;
         return {

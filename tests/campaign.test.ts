@@ -31,7 +31,7 @@ import {
   depart,
   resolveNow,
   setOrder,
-  standings,
+  seatStats,
   RESOLUTION_MS,
   type GameState,
 } from "../src/domain/conquest/game.ts";
@@ -285,7 +285,8 @@ function playTurn(g: GameState, bySeat: Record<number, Order[]>, now: number): n
 
 describe("CORE campaign", () => {
   it("C.7 end to end: capture at Hold 0, repel, Gate taken resets Hold, retaken, then Hold 3/3 wins", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
+    g.events = Array.from({ length: 400 }, () => "calmWaters" as const); // the worked example has no event
     g.turn = CORE_OPENS_TURN; // the example is set later in the match, when the CORE is open
     const L = getLayout(3);
     const blue = qualify(gb(g), 0, 10);
@@ -354,13 +355,13 @@ describe("CORE campaign", () => {
     expect(g.phase).toBe("ended");
     expect(g.endReason).toBe("core");
     expect(g.winners).toEqual([0]);
-    const st = standings(g);
-    expect(st.find((r) => r.seat === 0)).toMatchObject({ rank: 1, winner: true, holdsCore: true });
+    const st = seatStats(g);
+    expect(st.find((r) => r.seat === 0)).toMatchObject({ winner: true, holdsCore: true });
     expect(st.filter((r) => r.winner)).toHaveLength(1);
   });
 
   it("Hold resets when the holder drops below 9 territories, even while keeping the CORE", () => {
-    const g = createGame(2, 20, T0);
+    const g = createGame(2, T0);
     const L = getLayout(2);
     const path = qualify(gb(g), 0, 9);
     g.territories[L.coreId] = { owner: 0, troops: 3 };
@@ -381,7 +382,7 @@ describe("CORE campaign", () => {
   });
 
   it("a capture by a new holder restarts Hold at 0; a departing holder releases the CORE", () => {
-    const g = createGame(3, 20, T0);
+    const g = createGame(3, T0);
     g.turn = CORE_OPENS_TURN;
     const L = getLayout(3);
     qualify(gb(g), 0, 9);
@@ -399,7 +400,7 @@ describe("CORE campaign", () => {
 
   it("OPEN-6: a CORE attack before turn 5 is rejected on every board, by highlights and by the server", () => {
     for (const n of COUNTS) {
-      const g = createGame(n, 20, T0);
+      const g = createGame(n, T0);
       qualify(gb(g), 0, 9);
       const gate = connectedGates(gb(g), 0)[0]!;
       g.territories[gate]!.troops = 8;
@@ -419,12 +420,11 @@ describe("CORE campaign", () => {
     }
   });
 
-  it("OPEN-6: the earliest possible CORE victory is turn 8, on all 5 boards and all 3 match lengths", () => {
+  it("OPEN-6: the earliest possible CORE victory is turn 8, on all 5 boards", () => {
     // Best case for the attacker, stronger than any real opening: qualified with a full Gate from
     // turn 1, nobody else moving, and the CORE assault attempted every single turn.
-    for (const n of COUNTS)
-      for (const length of [12, 16, 20]) {
-        const g = createGame(n, length, T0);
+    for (const n of COUNTS) {
+        const g = createGame(n, T0);
         const L = getLayout(n);
         qualify(gb(g), 0, 12, 3);
         const gate = connectedGates(gb(g), 0)[0]!;
@@ -440,7 +440,7 @@ describe("CORE campaign", () => {
           if (!captured && g.territories[L.coreId]!.owner === 0) captured = turn;
           advance(g, now + RESOLUTION_MS);
           now += RESOLUTION_MS + 1;
-          expect(turn).toBeLessThanOrEqual(length);
+          expect(turn).toBeLessThanOrEqual(CORE_OPENS_TURN + CORE_HOLD_TO_WIN);
         }
         expect(captured).toBe(CORE_OPENS_TURN);
         expect(g.endReason).toBe("core");
@@ -464,36 +464,51 @@ describe("CORE campaign", () => {
   });
 });
 
-// ─── Influence, ranking and forfeit (§14, H-13) ──────────────────────────────────────────────
+// ─── No turn limit, the CORE as the only win, and forfeit (FINAL LOCK Part A) ─────────────────
 
-describe("Influence and the end of the match", () => {
-  it("at the turn limit the most Influence wins (+1 per territory, +5 for the CORE); ties share", () => {
-    const g = createGame(3, 1, T0);
+describe("the end of the match", () => {
+  for (const n of COUNTS)
+    it(`${n}P: there is no turn limit: play continues past turns 12, 16, 20 and 40 with no winner`, () => {
+      const g = createGame(n, T0);
+      quietMissions(g);
+      const L = getLayout(n);
+      qualify(gb(g), 1, 14); // the biggest territory never wins on its own
+      let now = T0;
+      while (g.turn <= 40) {
+        expect(g.phase).toBe("planning");
+        resolveNow(g, now);
+        advance(g, now + RESOLUTION_MS);
+        now += RESOLUTION_MS + 1;
+      }
+      expect(g.phase).toBe("planning");
+      expect(g.turn).toBe(41);
+      expect(g.endReason).toBeNull();
+      expect(g.winners).toEqual([]);
+      expect(territoryCount({ layout: L, territories: g.territories, turn: g.turn }, 1)).toBeGreaterThanOrEqual(14);
+      // every turn from 2 on still deals an event
+      expect(g.events.length).toBeGreaterThanOrEqual(41);
+    });
+
+  it("holding the CORE without qualifying never wins, however long it is held", () => {
+    const g = createGame(3, T0);
     quietMissions(g);
     const L = getLayout(3);
-    for (const id of L.gates) put(g, id, null, 0); // count only the territories set up here
-    qualify(gb(g), 0, 7); // the route to a rival Gate alone is 7 territories on this board
-    qualify(gb(g), 1, 11);
-    g.territories[L.coreId] = { owner: 0, troops: 3 }; // seat 0: 7 + 5 = 12, seat 1: 11
-    resolveNow(g, T0);
-    advance(g, T0 + RESOLUTION_MS);
-    expect(g.endReason).toBe("turns");
-    const st = standings(g);
-    expect(st.find((r) => r.seat === 0)).toMatchObject({ influence: 12, rank: 1, winner: true });
-    expect(st.find((r) => r.seat === 1)).toMatchObject({ influence: 11, rank: 2, winner: false });
-    expect(g.winners).toEqual([0]);
-
-    const tie = createGame(2, 1, T0);
-    quietMissions(tie);
-    resolveNow(tie, T0);
-    advance(tie, T0 + RESOLUTION_MS);
-    expect(tie.winners).toEqual([0, 1]);
-    expect(standings(tie).every((r) => r.rank === 1 && r.winner)).toBe(true);
+    g.territories[L.coreId] = { owner: 0, troops: 8 };
+    g.core = { holder: 0, hold: 0 };
+    let now = T0;
+    for (let i = 0; i < 25; i++) {
+      resolveNow(g, now);
+      advance(g, now + RESOLUTION_MS);
+      now += RESOLUTION_MS + 1;
+    }
+    expect(g.phase).toBe("planning");
+    expect(g.core.hold).toBe(0);
+    expect(seatStats(g).every((r) => !r.winner)).toBe(true);
   });
 
   for (const n of COUNTS) {
-    it(`${n}P: leaving is a forfeit: land neutral, Home Base abandoned, ranked last; play continues with 2+`, () => {
-      const g = createGame(n, 12, T0);
+    it(`${n}P: leaving is a forfeit: land neutral, Home Base abandoned; play continues with 2+`, () => {
+      const g = createGame(n, T0);
       const L = getLayout(n);
       const leaver = n - 1;
       const land = L.adjacency[L.homes[leaver]!]!.find((x) => L.tiles[x]!.kind === "land")!;
@@ -503,14 +518,14 @@ describe("Influence and the end of the match", () => {
       // the abandoned Home Base: still on the map, never grows, counts for nothing
       const home = L.homes[leaver]!;
       expect(g.territories[home]!.owner).toBe(leaver);
-      const st = standings(g).find((r) => r.seat === leaver)!;
-      expect(st).toMatchObject({ territories: 0, troops: 0, influence: 0, departed: true, rank: n });
+      const st = seatStats(g).find((r) => r.seat === leaver)!;
+      expect(st).toMatchObject({ territories: 0, troops: 0, departed: true, winner: false });
       expect(setOrder(g, leaver, 0, { kind: "fortify", at: home }).ok).toBe(false);
       if (n === 2) {
         expect(g.phase).toBe("ended");
         expect(g.endReason).toBe("forfeit");
         expect(g.winners).toEqual([0]);
-        expect(standings(g).find((r) => r.seat === 0)).toMatchObject({ rank: 1, winner: true });
+        expect(seatStats(g).find((r) => r.seat === 0)).toMatchObject({ winner: true });
       } else {
         expect(g.phase).toBe("planning");
         const troops = g.territories[home]!.troops;

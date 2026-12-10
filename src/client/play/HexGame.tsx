@@ -498,7 +498,6 @@ export function HexGame({
         </div>
         <div className="play-turn">
           Turn <b>{m.turn}</b>
-          <span className="muted">/{m.totalTurns}</span>
         </div>
         <div className={`play-phase play-phase--${m.phase}`}>
           <Ring
@@ -980,7 +979,7 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
                 <Handshake size={14} /> Pincer by {m.seats[lead]?.name} (lead) and {m.seats[supporter]?.name}{" "}
                 on {name(j.target)}:{" "}
                 {j.outcome === "captured"
-                  ? `captured for ${m.seats[lead]?.name}. ${m.seats[supporter]?.name} gains +2 Influence.`
+                  ? `captured for ${m.seats[lead]?.name}. ${m.seats[supporter]?.name} gains +1 troop on their Home Base.`
                   : j.outcome === "failed"
                     ? "the combined attack failed."
                     : j.outcome === "both-missing"
@@ -992,13 +991,12 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
           {m.lastPacts?.betrayals.map((b, i) => (
             <li key={`t${i}`} className="warn">
               <TriangleAlert size={14} /> Betrayal: {m.seats[b.seat]?.name} attacked{" "}
-              {m.seats[b.against]?.name} during their Truce. −2 Influence and a Betrayal marker for 3 turns.
+              {m.seats[b.against]?.name} during their Truce: a public Betrayal marker for 3 turns.
             </li>
           ))}
           {m.me?.missionJustDone && m.me.mission.chosen && (
             <li className="report-mission">
-              <ScrollText size={14} /> Secret mission complete: {MISSIONS[m.me.mission.chosen].name}! +3
-              Influence and +3 troops on your Home Base.
+              <ScrollText size={14} /> Secret mission complete: {MISSIONS[m.me.mission.chosen].name}! +3 troops on your Home Base.
             </li>
           )}
           {mine.map((d, i) => (
@@ -1032,7 +1030,6 @@ function Roster({
   const order = [...seats].sort(
     (a, b) =>
       Number(a.status === "departed") - Number(b.status === "departed") ||
-      b.influence - a.influence ||
       b.territories - a.territories ||
       b.troops - a.troops,
   );
@@ -1044,7 +1041,6 @@ function Roster({
         <span />
         <span>Land</span>
         <span>Troops</span>
-        <span>Infl.</span>
         <span />
       </div>
       <ul className="roster-list">
@@ -1079,9 +1075,6 @@ function Roster({
             </span>
             <span className="roster-stat" title="Total troops">
               {s.troops}
-            </span>
-            <span className="roster-stat roster-inf" title="Influence">
-              {s.influence}
             </span>
             <span
               className={`roster-lock${planning && s.locked ? " on" : ""}`}

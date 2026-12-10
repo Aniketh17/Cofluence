@@ -121,35 +121,56 @@ export const EVENT_IDS = Object.keys(EVENTS) as EventId[];
 export const isEventId = (x: unknown): x is EventId => typeof x === "string" && x in EVENTS;
 
 /**
- * Deals the match's events: one per turn from turn 2, without replacement. Entry i is the event of
- * turn i + 2. A uniformly random order is drawn first; then any card dealt before its earliest turn
- * is swapped with a random card that is allowed in that position. The result never repeats an event
- * and never deals Core Tremor or Sealed Bridges before turn 5.
+ * Deals one CYCLE of the event deck: all 19 events once, in random order (matches have no turn
+ * limit, so the deck is reshuffled each time it runs out). `firstTurn` is the turn of the cycle's
+ * first card. A card dealt before its earliest turn (Core Tremor and Sealed Bridges: turn 5) is
+ * swapped with a random card allowed there; the cycle's first card is never the previous cycle's
+ * last (`previous`), so no event repeats across the boundary either.
  */
-export function dealEvents(totalTurns: number, rand: () => number): EventId[] {
-  const count = Math.max(0, Math.min(EVENT_IDS.length, totalTurns - 1));
+export function dealCycle(firstTurn: number, rand: () => number, previous: EventId | null = null): EventId[] {
   const pick = (n: number) => Math.min(n - 1, Math.floor(rand() * n));
   const deck = EVENT_IDS.slice();
   for (let i = deck.length - 1; i > 0; i--) {
     const j = pick(i + 1);
     [deck[i], deck[j]] = [deck[j]!, deck[i]!];
   }
-  const turnOf = (i: number) => i + FIRST_EVENT_TURN;
-  const fits = (id: EventId, i: number) => EVENTS[id].earliest <= turnOf(i);
-  for (let i = 0; i < count; i++) {
+  const fits = (id: EventId, i: number) => EVENTS[id].earliest <= firstTurn + i && !(i === 0 && id === previous);
+  for (let i = 0; i < deck.length; i++) {
     if (fits(deck[i]!, i)) continue;
-    // Swap with a card (dealt later, or left out of this match) that may sit here, and whose new
-    // place is allowed too. Later positions are always allowed for a late card.
+    // Swap with a later card that may sit here and whose new place is allowed too.
     const options: number[] = [];
-    for (let j = i + 1; j < deck.length; j++)
-      if (fits(deck[j]!, i) && (j >= count || fits(deck[i]!, j))) options.push(j);
+    for (let j = i + 1; j < deck.length; j++) if (fits(deck[j]!, i) && fits(deck[i]!, j)) options.push(j);
     const j = options[pick(options.length)]!;
     [deck[i], deck[j]] = [deck[j]!, deck[i]!];
   }
-  return deck.slice(0, count);
+  return deck;
 }
 
-/** The event of a turn, from the dealt deck; null on turn 1 and past the deck. */
+/**
+ * Extends a match's deck so it covers `turn`: whole cycles are appended, each from its own
+ * generator seeded by the match's event seed and the cycle number, so the deck is deterministic
+ * for the match and never depends on when it was extended. Entry i is the event of turn i + 2.
+ */
+export function extendDeck(deck: EventId[], seed: number, turn: number): void {
+  while (deck.length < turn - FIRST_EVENT_TURN + 1) {
+    const cycle = Math.floor(deck.length / EVENT_IDS.length);
+    const rand = seededRandom((seed ^ Math.imul(cycle + 1, 0x9e3779b1)) >>> 0);
+    deck.push(...dealCycle(FIRST_EVENT_TURN + deck.length, rand, deck[deck.length - 1] ?? null));
+  }
+}
+
+/** Small deterministic generator (mulberry32). */
+export function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The event of a turn, from the dealt deck; null on turn 1 (and past the dealt part of the deck). */
 export const eventOfTurn = (deck: readonly EventId[], turn: number): EventId | null =>
   turn >= FIRST_EVENT_TURN ? (deck[turn - FIRST_EVENT_TURN] ?? null) : null;
 

@@ -19,7 +19,8 @@ import {
   proposePact,
   resolveNow,
   setOrder,
-  standings,
+  seatStats,
+  PINCER_SUPPORT_TROOPS,
   RESOLUTION_MS,
   START_TROOPS,
   type GameState,
@@ -41,9 +42,9 @@ import type { EventId } from "../src/domain/conquest/events.ts";
 const COUNTS = [2, 3, 4, 5, 6] as const;
 const T0 = 9_000_000;
 
-const createGame = (n: number, turns = 20) => {
-  const g = createDealtGame(n, turns, T0, 1, () => 0.42);
-  g.events = [];
+const createGame = (n: number) => {
+  const g = createDealtGame(n, T0, 1, () => 0.42);
+  g.events = Array.from({ length: 400 }, () => "calmWaters" as EventId); // no rule changes
   return g;
 };
 const bs = (g: GameState): BoardState => ({
@@ -297,10 +298,17 @@ describe("Pincer PACT", () => {
   });
 
   for (const n of [3, 4, 5, 6] as const) {
-    it(`${n}P: the lead takes the target, the supporter gains +2; event modifiers apply once`, () => {
+    it(`${n}P: the lead takes the target, the supporter gains +1 troop at Home (cap 8)`, () => {
       for (const leadIsPartner of [false, true]) {
-        const { g, target, a, b, p, q } = pincerSetup(n);
+        const { g, L, target, a, b, p, q } = pincerSetup(n);
         const lead = leadIsPartner ? q : p;
+        const sup = lead === p ? q : p;
+        g.missions.forEach((m) => {
+          m.offered = ["breaker", "bulwark"];
+          m.chosen = "breaker"; // completes in none of these set-ups
+        });
+        put(g, L.homes[sup]!, sup, 2);
+        put(g, L.homes[lead]!, lead, 2);
         expect(proposePact(g, p, "joint", q, target, lead)).toEqual({ ok: true });
         expect(answerPact(g, q, g.pacts.proposals[0]!.id, true)).toEqual({ ok: true });
         play(g, { [p]: [atk(a, target, 4)], [q]: [atk(b, target, 4)] });
@@ -308,15 +316,31 @@ describe("Pincer PACT", () => {
         expect(battle.sides).toHaveLength(1);
         expect(battle.sides[0]!.seats).toEqual([lead, lead === p ? q : p]);
         expect(g.territories[target]!.owner).toBe(lead);
-        const sup = lead === p ? q : p;
-        expect(standings(g).find((r) => r.seat === sup)!.pactInfluence).toBe(2);
-        expect(standings(g).find((r) => r.seat === lead)!.pactInfluence).toBe(0);
-        expect(standings(g).find((r) => r.seat === sup)!.pincerWins).toBe(1);
-        expect(standings(g).find((r) => r.seat === lead)!.pincerWins).toBe(0);
+        const homeGain = (seat: number) => {
+          const r = g.lastReport!;
+          const grow = r.growth.find((x) => x.id === L.homes[seat])?.gain ?? 0;
+          // growth includes recovery growth; a mission completed this turn adds +3, up to 8
+          return Math.min(8, 2 + grow + (g.lastMissionDone.includes(seat) ? 3 : 0));
+        };
+        expect(g.territories[L.homes[sup]!]!.troops).toBe(Math.min(8, homeGain(sup) + PINCER_SUPPORT_TROOPS));
+        expect(g.territories[L.homes[lead]!]!.troops).toBe(homeGain(lead));
+        expect(seatStats(g).find((r) => r.seat === sup)!.pincerWins).toBe(1);
+        expect(seatStats(g).find((r) => r.seat === lead)!.pincerWins).toBe(0);
+        expect(g.log!.some((e) => e.kind === "pincer" && e.lead === lead && e.supporter === sup)).toBe(true);
         expect(g.lastPacts!.joint[0]).toMatchObject({ lead, outcome: "captured" });
         expect(g.missions[p]!.stats.jointWins).toBe(1);
         expect(g.missions[q]!.stats.jointWins).toBe(1);
       }
+    });
+
+    it(`${n}P: the supporter's Pincer troop never lifts a Home Base above 8`, () => {
+      const { g, L, target, a, b, p, q } = pincerSetup(n);
+      put(g, L.homes[q]!, q, 8);
+      expect(proposePact(g, p, "joint", q, target, p)).toEqual({ ok: true });
+      expect(answerPact(g, q, g.pacts.proposals[0]!.id, true)).toEqual({ ok: true });
+      play(g, { [p]: [atk(a, target, 4)], [q]: [atk(b, target, 4)] });
+      expect(g.territories[target]!.owner).toBe(p);
+      expect(g.territories[L.homes[q]!]!.troops).toBe(8);
     });
 
     it(`${n}P: only the ring neighbours qualify; both need their own source; no Home, CORE or neutral`, () => {
@@ -356,7 +380,7 @@ describe("Pincer PACT", () => {
       play(s.g, { [s.p]: [atk(s.a, s.target, 5)] });
       expect(s.g.territories[s.target]!.owner).toBe(1);
       expect(s.g.lastPacts!.joint[0]!.outcome).toBe("partner-missing");
-      expect(standings(s.g).every((r) => r.pactInfluence === 0)).toBe(true);
+      expect(seatStats(s.g).every((r) => r.pincerWins === 0)).toBe(true);
       expect(s.g.missions[s.p]!.stats.jointWins).toBe(0);
       // disconnect: the partner leaves before resolution; its orders are gone
       s = pincerSetup(n);

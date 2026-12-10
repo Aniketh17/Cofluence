@@ -20,7 +20,7 @@ import {
   maybeResolveEarly,
   setLocked,
   setOrder,
-  standings,
+  seatStats,
   PLANNING_MS,
   RESOLUTION_MS,
 } from "../src/domain/conquest/game.ts";
@@ -740,7 +740,7 @@ describe("planning, locking and the turn clock", () => {
   const T0 = 1_000_000;
 
   it("orders can be placed, replaced and cleared during planning; invalid ones are refused", () => {
-    const g = createGame(6, 12, T0);
+    const g = createGame(6, T0);
     const home = getLayout(6).homes[0]!;
     const [a, c] = getLayout(6).adjacency[home]!;
     expect(setOrder(g, 0, 0, { kind: "conquer", from: home, to: a! })).toEqual({ ok: true });
@@ -756,7 +756,7 @@ describe("planning, locking and the turn clock", () => {
   });
 
   it("locking freezes orders until unlocked", () => {
-    const g = createGame(2, 12, T0);
+    const g = createGame(2, T0);
     const home = getLayout(2).homes[0]!;
     const a = getLayout(2).adjacency[home]![0]!;
     setLocked(g, 0, true);
@@ -766,7 +766,7 @@ describe("planning, locking and the turn clock", () => {
   });
 
   it("resolves early only when every connected player has locked; disconnected players don't block", () => {
-    const g = createGame(3, 12, T0);
+    const g = createGame(3, T0);
     setLocked(g, 0, true);
     expect(maybeResolveEarly(g, new Set([0, 1, 2]), T0 + 10)).toBe(false);
     setLocked(g, 1, true);
@@ -777,12 +777,12 @@ describe("planning, locking and the turn clock", () => {
   });
 
   it("nobody connected: wait for the deadline", () => {
-    const g = createGame(2, 12, T0);
+    const g = createGame(2, T0);
     expect(maybeResolveEarly(g, new Set(), T0)).toBe(false);
   });
 
   it("at the deadline, placed orders count even if never locked (a disconnected player's too)", () => {
-    const g = createGame(2, 12, T0);
+    const g = createGame(2, T0);
     const L = getLayout(2);
     const a = L.adjacency[L.homes[1]!]![0]!;
     setOrder(g, 1, 0, { kind: "conquer", from: L.homes[1]!, to: a });
@@ -795,20 +795,21 @@ describe("planning, locking and the turn clock", () => {
     expect(g.lastBoard![a]!.owner).toBeNull();
   });
 
-  it("the turn after resolution is planning again; the match ends after the last turn", () => {
-    const g = createGame(2, 2, T0);
+  it("the turn after resolution is planning again; and there is no last turn", () => {
+    const g = createGame(2, T0);
     advance(g, T0 + PLANNING_MS);
     advance(g, T0 + PLANNING_MS + RESOLUTION_MS);
     expect(g.turn).toBe(2);
     expect(g.phase).toBe("planning");
     advance(g, T0 + 2 * PLANNING_MS + RESOLUTION_MS);
     advance(g, T0 + 2 * PLANNING_MS + 2 * RESOLUTION_MS);
-    expect(g.phase).toBe("ended");
-    expect(g.endReason).toBe("turns");
+    expect(g.phase).toBe("planning");
+    expect(g.turn).toBe(3);
+    expect(g.endReason).toBeNull();
   });
 
   it("advance is idempotent; after a long delay it resolves the overdue turn but never skips turns", () => {
-    const g = createGame(2, 12, T0);
+    const g = createGame(2, T0);
     const late = T0 + 10 * (PLANNING_MS + RESOLUTION_MS);
     advance(g, late);
     expect(g.turn).toBe(1);
@@ -822,7 +823,7 @@ describe("planning, locking and the turn clock", () => {
   it("lock order and submission order don't change the outcome", () => {
     const L = getLayout(4);
     const play = (order: number[]) => {
-      const g = createGame(4, 12, T0);
+      const g = createGame(4, T0);
       for (const seat of order) {
         const home = L.homes[seat]!;
         L.adjacency[home]!.forEach((to, slot) =>
@@ -837,7 +838,7 @@ describe("planning, locking and the turn clock", () => {
   });
 
   it("a departed player's land turns neutral, their Home Base is abandoned, and the last player wins by forfeit", () => {
-    const g = createGame(3, 12, T0);
+    const g = createGame(3, T0);
     const L = getLayout(3);
     const a = L.adjacency[L.homes[2]!]![0]!;
     setOrder(g, 2, 0, { kind: "conquer", from: L.homes[2]!, to: a });
@@ -853,13 +854,14 @@ describe("planning, locking and the turn clock", () => {
     expect(g.winners).toEqual([0]);
   });
 
-  it("standings rank by territories, then troops, with shared ranks on ties", () => {
-    const g = createGame(3, 12, T0);
+  it("seat statistics are information only: more territory is never a winner while play goes on", () => {
+    const g = createGame(3, T0);
     const L = getLayout(3);
     g.territories[L.adjacency[L.homes[1]!]![0]!] = { owner: 1, troops: 1 };
-    const s = standings(g);
-    expect(s.find((r) => r.seat === 1)!.rank).toBe(1);
-    expect(s.find((r) => r.seat === 0)!.rank).toBe(2);
-    expect(s.find((r) => r.seat === 2)!.rank).toBe(2);
+    const s = seatStats(g);
+    expect(s.find((r) => r.seat === 1)!.territories).toBeGreaterThan(s.find((r) => r.seat === 0)!.territories);
+    expect(s.every((r) => !r.winner)).toBe(true);
+    expect(s[0]).not.toHaveProperty("influence");
+    expect(s[0]).not.toHaveProperty("rank");
   });
 });

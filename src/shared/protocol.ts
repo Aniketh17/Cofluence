@@ -6,27 +6,25 @@ import {
   COLORS,
   COLOR_IDS,
   EMBLEM_IDS,
-  MATCH_CONFIGS,
   NAME_MAX,
   QUICK_MESSAGES,
   type ColorId,
   type EmblemId,
-  type MatchConfig,
 } from "../domain/constants.ts";
 import { ORDER_SLOTS, parseOrder, type Order } from "../domain/conquest/orders.ts";
 import type { PactKind } from "../domain/conquest/pacts.ts";
 import type { MatchResults, PlayerId, RoomView } from "./view.ts";
 
 /**
- * v3: Contested Gates (factions, Pincer lead). Older clients are refused rather than misunderstood.
+ * v3: Contested Gates (factions, Pincer lead). v4: unlimited matches with the CORE as the only win
+ * and the draw vote (no match lengths). Older clients are refused rather than misunderstood.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export type ClientCommand =
   | { t: "auth"; token: string }
   | { t: "identity"; name: string; color: ColorId; emblem: EmblemId }
   | { t: "ready"; ready: boolean }
-  | { t: "config"; config: MatchConfig }
   | { t: "start" }
   | { t: "quick"; msg: number; to: PlayerId | null }
   /** Place, replace or clear (order: null) one of the player's three order slots. */
@@ -41,6 +39,8 @@ export type ClientCommand =
   | { t: "pact"; kind: PactKind; to: number; target: number | null; lead: number | null }
   | { t: "pactAnswer"; id: number; accept: boolean }
   | { t: "pactWithdraw"; id: number }
+  /** Propose a draw, or answer the open draw vote (every active player must accept). */
+  | { t: "draw"; action: "propose" | "accept" | "decline" }
   | { t: "rematch"; yes: boolean }
   | { t: "leave" };
 
@@ -100,9 +100,9 @@ export function parseClientMessage(raw: unknown): ClientEnvelope | null {
     }
     case "ready":
       return isBool(o.ready) ? { ...env, t: "ready", ready: o.ready } : null;
-    case "config":
-      return typeof o.config === "string" && o.config in MATCH_CONFIGS
-        ? { ...env, t: "config", config: o.config as MatchConfig }
+    case "draw":
+      return o.action === "propose" || o.action === "accept" || o.action === "decline"
+        ? { ...env, t: "draw", action: o.action }
         : null;
     case "start":
       return { ...env, t: "start" };

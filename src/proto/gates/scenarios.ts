@@ -232,7 +232,7 @@ export function buildScenario(id: ScenarioId, players: number): Step[] {
           ? `Pincer PACT, ${P(L)} leading. Each sends 4 from its own side; ${P(target)} fortifies (5 + 2 = 7).`
           : `No PACT: the same two attacks of 4, while ${P(target)} fortifies (5 + 2 = 7).`,
         pact
-          ? `One combined side of 8 beats 7: ${P(L)}, the lead, takes the Gate with 1 troop; ${P(R)} earns +2 Influence but no Gate.`
+          ? `One combined side of 8 beats 7: ${P(L)}, the lead, takes the Gate with 1 troop; ${P(R)} earns +1 troop at Home but no Gate.`
           : `Two separate sides of 4 tie each other: a standoff between attackers, and the Gate holds.`,
         3,
         L,
@@ -277,7 +277,7 @@ export function buildScenario(id: ScenarioId, players: number): Step[] {
       const fb = st.approach(B, gB.id);
       st.play(
         `Both strike in the same turn: ${P(A)} at ${gateLabel(l, gA.id)}, ${P(B)} at ${gateLabel(l, gB.id)}.`,
-        `Each controls only the Gate it captured. ${P(A)} can't use ${P(B)}'s new Gate, Truce or not. Breaking the Truce would still cost 2 Influence and a public Betrayal marker.`,
+        `Each controls only the Gate it captured. ${P(A)} can't use ${P(B)}'s new Gate, Truce or not. Breaking the Truce would still earn a public Betrayal marker.`,
         2,
         A,
         { [A]: [atk(fa, gA.id, 5)], [B]: [atk(fb, gB.id, 5)] },
