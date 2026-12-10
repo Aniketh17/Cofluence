@@ -139,4 +139,6 @@ Each fills a detail the approved text leaves open. None changes an approved effe
 
 ## Open
 
-No open decisions. Mission balance is reviewed during multiplayer playtests (H-30).
+Mission balance is reviewed during multiplayer playtests (H-30).
+
+**Contested Gates redesign (proposal, 2026-12-10).** The rules, boards, examples, validation and implementation plan are in [GATE_REDESIGN.md](GATE_REDESIGN.md). Decisions G-2 to G-12 there await the product owner. The production engine is unchanged until they are approved; the prototype lives in `src/proto/gates/` and the dev-only Gate Lab (`/gates`).

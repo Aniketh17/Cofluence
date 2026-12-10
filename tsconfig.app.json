@@ -7,5 +7,5 @@
     "outDir": "./node_modules/.tmp/app",
     "tsBuildInfoFile": "./node_modules/.tmp/app.tsbuildinfo"
   },
-  "include": ["src/client", "src/domain", "src/shared"]
+  "include": ["src/client", "src/domain", "src/shared", "src/proto"]
 }

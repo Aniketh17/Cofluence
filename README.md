@@ -38,7 +38,8 @@ To try a match alone, open the room link in a second browser profile or a privat
 src/domain/   pure, deterministic rules engine (no I/O): hex board and layouts (hex/), orders, resolution, turn flow (conquest/)
 src/shared/   wire protocol (versioned, validated) and per-player view types
 src/server/   Cloudflare Worker routes, RoomObject (one Durable Object per room), RegistryObject (codes + capacity)
-src/client/   React app: screens, isometric hex map (map/), match screen (play/), tutorial (tutorial/), Board Lab (lab/, dev only), synthesized sound
+src/client/   React app: screens, isometric hex map (map/), match screen (play/), tutorial (tutorial/), Board Lab (lab/, dev only), Gate Lab (gatelab/, dev only, `/gates`), synthesized sound
+src/proto/    Contested Gates prototype (docs/GATE_REDESIGN.md); not used by the game
 tests/        vitest + fast-check
 scripts/      e2e, Board Lab screenshots
 docs/         spec, decisions, architecture, test plan, deployment (prototype docs in docs/archive/)

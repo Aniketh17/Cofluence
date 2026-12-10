@@ -12,6 +12,7 @@
     "vite.config.ts",
     "vitest.config.ts",
     "src/domain",
+    "src/proto",
     "src/shared",
     "src/client/tutorial/lessons.ts"
   ]

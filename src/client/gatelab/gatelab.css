@@ -1,0 +1,272 @@
+/* Gate Lab (dev-only prototype): parchment, marble and gold, after the reference board. */
+.gl {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 14px;
+  height: 100dvh;
+  padding: 14px;
+  font-family: Georgia, "Times New Roman", serif;
+}
+.gl__map {
+  position: relative;
+  min-height: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 4px solid #c9a23e;
+  box-shadow:
+    0 0 0 2px #7a5a12,
+    0 18px 40px rgba(20, 40, 70, 0.35);
+  background: #7fd0e6;
+}
+.gl-board {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.gl__title {
+  position: absolute;
+  left: 16px;
+  top: 14px;
+  z-index: 2;
+  padding: 8px 18px 9px;
+  border-radius: 10px;
+  background: linear-gradient(#8e1c1c, #6d1212);
+  border: 2px solid #d8b04c;
+  color: #f8e7b5;
+  box-shadow: 0 6px 16px rgba(60, 20, 10, 0.35);
+  pointer-events: none;
+}
+.gl__title b {
+  display: block;
+  font-size: 22px;
+  letter-spacing: 0.12em;
+  color: #f6d978;
+}
+.gl__title span {
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.gl__legend {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(251, 244, 226, 0.94);
+  border: 1.5px solid #c9a23e;
+  color: #3a2a10;
+  font-size: 12.5px;
+  pointer-events: none;
+}
+.gl-dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+.gl-dot--usable {
+  border: 3px solid #ffc83a;
+  box-shadow: 0 0 6px #ffd65a;
+}
+.gl-dot--closed {
+  border: 3px dashed #b3261e;
+}
+.gl-dot--pincer {
+  background: #fff3c4;
+  border: 2px solid #8a1c1c;
+}
+.gl__panel {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.gl-card {
+  background: #fbf4e2;
+  border: 2px solid #c9a23e;
+  border-radius: 12px;
+  box-shadow: 0 6px 16px rgba(60, 40, 10, 0.16);
+  padding: 12px 14px;
+  color: #3a2a10;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.gl-card h3 {
+  margin: -12px -14px 10px;
+  padding: 7px 14px;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(#8e1c1c, #6d1212);
+  color: #f6d978;
+  font-size: 14px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.gl-card h4 {
+  margin: 10px 0 4px;
+  font-size: 13.5px;
+}
+.gl-card p {
+  margin: 6px 0;
+}
+.gl-muted {
+  color: #6d5a3a;
+  font-size: 12.5px;
+}
+.gl-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0;
+}
+.gl-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gl button {
+  font: inherit;
+  font-size: 13px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1.5px solid #b8913a;
+  background: #fffaf0;
+  color: #3a2a10;
+  cursor: pointer;
+  text-align: left;
+}
+.gl button:hover:not(:disabled) {
+  background: #fff1cf;
+}
+.gl button.is-on {
+  background: #7a1717;
+  color: #f8e7b5;
+  border-color: #d8b04c;
+}
+.gl button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.gl button.gl-seat {
+  border-left: 6px solid var(--seat);
+}
+.gl-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.gl-story {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed #c9a23e;
+}
+.gl-list {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+.gl-list li.is-ok::marker {
+  content: "✔ ";
+  color: #2f7a2f;
+}
+.gl-list li.is-no::marker {
+  content: "✘ ";
+  color: #a12a1e;
+}
+.gl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.gl-table th,
+.gl-table td {
+  border-bottom: 1px solid #e3d3a8;
+  padding: 3px 4px;
+  text-align: left;
+  vertical-align: top;
+}
+
+/* board marks */
+.gl-tile {
+  cursor: pointer;
+}
+.gl-tile:hover polygon:nth-child(2) {
+  filter: brightness(1.08);
+}
+.gl-usable {
+  fill: rgba(255, 214, 90, 0.18);
+  stroke: #ffc83a;
+  stroke-width: 4;
+  pointer-events: none;
+  animation: gl-pulse 1.6s ease-in-out infinite;
+}
+.gl-closed ellipse {
+  fill: rgba(179, 38, 30, 0.1);
+  stroke: #b3261e;
+  stroke-width: 3;
+  stroke-dasharray: 6 4;
+}
+.gl-closed text {
+  font:
+    700 10px Georgia,
+    serif;
+  fill: #8a1c1c;
+  paint-order: stroke;
+  stroke: #fff6e0;
+  stroke-width: 3px;
+}
+.gl-pincer ellipse {
+  fill: rgba(255, 243, 196, 0.55);
+  stroke: #8a1c1c;
+  stroke-width: 2.5;
+}
+.gl-pincer text {
+  font-size: 15px;
+  fill: #8a1c1c;
+}
+.gl-count text {
+  font:
+    700 11px Georgia,
+    serif;
+  fill: #fff;
+}
+.gl-order text {
+  font:
+    700 11px Georgia,
+    serif;
+  paint-order: stroke;
+  stroke: #fff6e0;
+  stroke-width: 3.5px;
+}
+.gl-core-label {
+  font:
+    700 11px Georgia,
+    serif;
+  letter-spacing: 0.14em;
+  fill: #f6d978;
+}
+.gl-free {
+  font:
+    700 9px Georgia,
+    serif;
+  fill: #fff;
+}
+@keyframes gl-pulse {
+  50% {
+    stroke-opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gl-usable {
+    animation: none;
+  }
+}
