@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { BookOpen, Check, Copy, Crown, LogOut, Pencil, Play, Share2, UserPlus, WifiOff } from "lucide-react";
-import { MATCH_CONFIGS, type MatchConfig } from "../../domain/constants.ts";
+import { COLORS, MATCH_CONFIGS, type MatchConfig } from "../../domain/constants.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import type { RoomView } from "../../shared/view.ts";
 import { Avatar } from "../components/Avatar.tsx";
@@ -173,6 +173,9 @@ export function Lobby({
                     <strong>
                       {m.name}
                       {m.id === view.you && <span className="muted"> (you)</span>}
+                      <span className="slot-faction" style={{ color: COLORS[m.color].deep }}>
+                        {COLORS[m.color].name}
+                      </span>
                     </strong>
                     <span className="slot-status">
                       {m.isHost ? (

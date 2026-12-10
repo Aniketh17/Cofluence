@@ -136,9 +136,9 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-family: var(--font-display);
-  font-weight: 900;
-  letter-spacing: 0.14em;
+  font-family: var(--font-roman);
+  font-weight: 700;
+  letter-spacing: 0.16em;
   font-size: 20px;
   color: var(--ink-900);
 }
@@ -146,13 +146,14 @@
   width: 34px;
   height: 34px;
   border-radius: 11px;
+  /* the CORE's crystal in a gold setting */
   background:
-    radial-gradient(circle at 50% 50%, #fff 0 18%, transparent 19%),
-    conic-gradient(from 210deg, #ff6b4a, #ffb020, #4fc067, #19c3e6, #2f8bff, #7b61ff, #ff6b4a);
+    linear-gradient(135deg, #b4efff 0 48%, #5fd4ff 50% 100%);
+  border: 3px solid var(--gold);
   box-shadow:
-    0 6px 16px -4px rgba(47, 139, 255, 0.6),
-    inset 0 0 0 2px rgba(255, 255, 255, 0.7);
-  transform: rotate(45deg);
+    0 6px 16px -4px rgba(26, 166, 183, 0.6),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.8);
+  transform: rotate(45deg) scale(0.86);
 }
 .brand--sm {
   font-size: 15px;
@@ -213,13 +214,13 @@
   gap: 18px;
 }
 .title {
-  font-family: var(--font-display);
-  font-weight: 900;
-  font-size: clamp(42px, 6.4vw, 82px);
-  line-height: 0.95;
-  letter-spacing: -0.02em;
+  font-family: var(--font-roman);
+  font-weight: 700;
+  font-size: clamp(38px, 5.8vw, 76px);
+  line-height: 1;
+  letter-spacing: 0.04em;
   margin: 0;
-  background: linear-gradient(120deg, #0f2147 10%, #1586d6 55%, #19c3e6 90%);
+  background: linear-gradient(120deg, #3a2f22 5%, #8a6a1e 45%, #c9a23e 70%, #13899a 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -1024,4 +1025,11 @@
     grid-template-columns: 1fr;
     gap: 0;
   }
+}
+.slot-faction {
+  margin-left: 8px;
+  font-family: var(--font-roman);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
 }
