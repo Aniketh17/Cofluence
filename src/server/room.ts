@@ -14,6 +14,7 @@ import {
 } from "../domain/constants.ts";
 import {
   advance,
+  boardOf,
   answerPact,
   chooseMission,
   createGame,
@@ -42,6 +43,7 @@ import {
 } from "../shared/protocol.ts";
 import type { MatchResults, MatchView, PlayerId, RoomView } from "../shared/view.ts";
 import { missionProgress } from "../domain/conquest/missions.ts";
+import { qualification } from "../domain/conquest/targets.ts";
 import { markedTraitors, truceInForce } from "../domain/conquest/pacts.ts";
 import { ORIENTATIONS } from "../domain/hex/layout.ts";
 
@@ -779,6 +781,10 @@ export class RoomObject extends DurableObject<Env> {
       endReason: g.endReason ?? "turns",
       board: g.territories,
       core: g.core,
+      coreGate:
+        g.endReason === "core" && g.winners.length > 0
+          ? (qualification(boardOf(g), g.winners[0]!).gates[0] ?? null)
+          : null,
       standings: standings(g).map((r) => {
         const mem = s.members.find((x) => x.id === m.seatIds[r.seat])!;
         const mission = g.missions[r.seat]!;

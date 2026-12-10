@@ -110,10 +110,7 @@ export function HexGame({
   );
   const me = m.me;
   const mySeat = me?.seat ?? null;
-  const gateMarks = useMemo(
-    () => (mySeat === null ? null : gateAccess(board, mySeat)),
-    [board, mySeat],
-  );
+  const gateMarks = useMemo(() => (mySeat === null ? null : gateAccess(board, mySeat)), [board, mySeat]);
   const slots: OrderSlots = useMemo(() => me?.orders ?? [null, null, null], [me?.orders]);
   const planning = m.phase === "planning" && me !== null && m.seats[me.seat]?.status === "active";
   const locked = !!me?.locked;
@@ -435,18 +432,53 @@ export function HexGame({
     if (pending && pending.kind !== "fortify")
       arrows.push({ from: pending.from, to: pending.to, tone: pending.kind });
   } else if (report) {
+    // The replay, in the order the engine resolves a turn: moves, then battles, then outcomes.
+    const colorOf = (seat: number) => seats[seat]?.color;
+    for (const r of report.reinforcements)
+      arrows.push({
+        from: r.from,
+        to: r.to,
+        tone: "reinforce",
+        stage: 0,
+        troops: r.count,
+        color: colorOf(r.seat),
+      });
     for (const b of report.battles) {
-      for (const side of b.sides)
-        for (const from of side.from) arrows.push({ from, to: b.target, tone: "attack" });
+      const kind = layout.tiles[b.target]!.kind;
+      for (const side of b.sides) {
+        const pincer = side.seats.length > 1;
+        side.from.forEach((from) => {
+          const owner = m.territories[from]!.owner;
+          const seat = owner !== null && side.seats.includes(owner) ? owner : side.seats[0]!;
+          arrows.push({
+            from,
+            to: b.target,
+            tone: "attack",
+            color: colorOf(seat),
+            stage: 1,
+            troops: pincer || side.from.length > 1 ? undefined : side.sent,
+          });
+        });
+        if (pincer) pins.push({ id: b.target, text: `Pincer ${side.strength}`, tone: "attack", stage: 1 });
+      }
+      const taken = b.captor !== null;
       pins.push({
         id: b.target,
-        text: b.captor !== null ? "Taken" : "Held",
-        tone: b.captor !== null ? "capture" : "hold",
+        text: taken
+          ? kind === "gate"
+            ? "Gate taken"
+            : kind === "core"
+              ? "CORE taken"
+              : "Taken"
+          : kind === "core"
+            ? "CORE held"
+            : "Held",
+        tone: taken ? "capture" : "hold",
+        stage: 2,
       });
     }
     for (const c of report.conquests)
-      pins.push({ id: c.target, text: c.winner !== null ? "New" : "Standoff", tone: "conquer" });
-    for (const r of report.reinforcements) arrows.push({ from: r.from, to: r.to, tone: "reinforce" });
+      pins.push({ id: c.target, text: c.winner !== null ? "New" : "Standoff", tone: "conquer", stage: 2 });
   }
 
   const marked = new Set<number>();

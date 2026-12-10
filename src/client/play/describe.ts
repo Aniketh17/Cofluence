@@ -1,6 +1,6 @@
 /** Plain-language names and descriptions for the planning screen and the turn report. */
 import { COLORS } from "../../domain/constants.ts";
-import type { BoardLayout } from "../../domain/hex/layout.ts";
+import { gateOriginOf, type BoardLayout } from "../../domain/hex/layout.ts";
 import type { Order } from "../../domain/conquest/orders.ts";
 import { FORTIFY_BONUS, fight, type BattleReport } from "../../domain/conquest/resolve.ts";
 import { fortifyBonusFor, sideModifierFor, type EventId } from "../../domain/conquest/events.ts";
@@ -21,7 +21,12 @@ export function tileName(layout: BoardLayout, id: number, seats?: readonly { nam
   if (!t) return `#${id}`;
   if (t.kind === "core") return "the CORE";
   if (t.kind === "home") return `${seats?.[t.seat!]?.name ?? "a"}'s Home Base`;
-  if (t.kind === "gate") return `Gate #${id}`;
+  if (t.kind === "gate") {
+    const origin = gateOriginOf(layout, id);
+    if (origin === null) return `Free Gate #${id}`;
+    const region = origin === undefined ? null : seats?.[origin]?.name;
+    return region ? `Gate #${id} (${region}'s region)` : `Gate #${id}`;
+  }
   return `${FACILITY_NAMES[t.facility!]} #${id}`;
 }
 

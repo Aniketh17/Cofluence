@@ -25,7 +25,15 @@ import {
   pts,
   type Pt,
 } from "./geometry.ts";
-import { CoreSpire, Facility, GateArch, GateRibbon, HomeKeep, TerrainDetail, type GateMark } from "./TileArt.tsx";
+import {
+  CoreSpire,
+  Facility,
+  GateArch,
+  GateRibbon,
+  HomeKeep,
+  TerrainDetail,
+  type GateMark,
+} from "./TileArt.tsx";
 
 export type { GateMark } from "./TileArt.tsx";
 import "./map.css";
@@ -54,6 +62,8 @@ export interface MapPin {
   id: number;
   text: string;
   tone: HighlightTone | "capture" | "hold";
+  /** Resolution replay step (0, 1, 2): later steps appear later. */
+  stage?: number;
 }
 
 export interface MapArrow {
@@ -61,6 +71,12 @@ export interface MapArrow {
   to: number;
   tone: HighlightTone;
   label?: string;
+  /** Draw in this colour instead of the tone's (a faction's colour in the replay). */
+  color?: string;
+  /** Resolution replay step (0, 1, 2): later steps appear later. */
+  stage?: number;
+  /** Troops travelling along the arrow, shown as a token that moves once (replay only). */
+  troops?: number;
 }
 
 const PIN_COLOR: Record<MapPin["tone"], string> = {
@@ -165,7 +181,8 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
   const focus = props.focusSeat;
   useEffect(() => {
     if (!size.w) return;
-    const small = size.w < 640;
+    // A phone (not merely a narrow panel on a large screen).
+    const small = size.w < 640 && window.innerWidth < 760;
     if (small && focus !== null && focus !== undefined && layout.homes[focus] !== undefined) {
       const k = Math.max(fitK, 1.15 * (size.w / 390));
       const home = centers[layout.homes[focus]!]!;
@@ -233,6 +250,11 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
     const rect = wrap.current!.getBoundingClientRect();
     zoomAt(e.clientX - rect.left, e.clientY - rect.top, Math.exp(-e.deltaY * 0.0015));
   };
+
+  // Token animations are skipped for players who ask for reduced motion.
+  const [motion] = useState(
+    () => typeof window === "undefined" || !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches,
+  );
 
   const tap = useCallback(
     (id: number) => {
@@ -398,6 +420,9 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
                 to={centers[a.to]!}
                 tone={a.tone}
                 label={a.label}
+                color={a.color}
+                stage={a.stage}
+                troops={motion ? a.troops : undefined}
               />
             ))}
             {props.pins?.map((p, i) => {
@@ -407,7 +432,7 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
                 <g
                   key={`p${i}`}
                   transform={`translate(${(x - HEX * 0.42 + same * 17).toFixed(1)} ${(y - HEX * 0.95).toFixed(1)})`}
-                  className="pin"
+                  className={`pin${p.stage !== undefined ? ` stage stage-${p.stage}` : ""}`}
                   pointerEvents="none"
                 >
                   <rect
@@ -702,7 +727,7 @@ const HexTile = memo(function HexTile(p: TileProps) {
         {isCore && <CoreSpire holder={seat} />}
 
         {/* banner of the owner (Home Bases, Gates and the CORE fly their own) */}
-        {seat && tile.kind === "land" && <Banner seat={seat} />}
+        {seat && tile.kind === "land" && <Banner key={seat.color} seat={seat} />}
 
         {p.fortified && <Shield size={size} />}
         {seat?.faded && <polygon points={pts(top)} fill="#eef3f9" opacity={0.6} />}
@@ -744,7 +769,23 @@ const HexTile = memo(function HexTile(p: TileProps) {
 
 const NEUTRAL_ART = { color: "#b8c4d6", deep: "#6b7a99", emblem: "eagle" as EmblemId };
 
-function Arrow({ from, to, tone, label }: { from: Pt; to: Pt; tone: HighlightTone; label?: string }) {
+function Arrow({
+  from,
+  to,
+  tone,
+  label,
+  color: override,
+  stage,
+  troops,
+}: {
+  from: Pt;
+  to: Pt;
+  tone: HighlightTone;
+  label?: string;
+  color?: string;
+  stage?: number;
+  troops?: number;
+}) {
   const a = lerp(from, to, 0.18);
   const b = lerp(from, to, 0.8);
   const mid = lerp(a, b, 0.5);
@@ -752,9 +793,18 @@ function Arrow({ from, to, tone, label }: { from: Pt; to: Pt; tone: HighlightTon
   const c: Pt = [mid[0], mid[1] - lift];
   const ang = Math.atan2(b[1] - c[1], b[0] - c[0]);
   const head = (r: number, d: number): Pt => [b[0] + Math.cos(ang + r) * d, b[1] + Math.sin(ang + r) * d];
-  const color = TONE_COLOR[tone];
+  const color = override ?? TONE_COLOR[tone];
+  // SMIL begin times count from page load, so start the token's run explicitly once it is drawn.
+  const token = useRef<SVGGElement>(null);
+  useEffect(() => {
+    const delay = 0.35 + (stage ?? 0) * 1.1;
+    token.current?.querySelectorAll("animate, animateMotion").forEach((el) => {
+      (el as SVGAnimationElement).beginElementAt?.(delay);
+    });
+  }, [stage, troops]);
+  const d = `M${a[0]},${a[1]} Q${c[0]},${c[1]} ${b[0]},${b[1]}`;
   return (
-    <g className="arrow" pointerEvents="none">
+    <g className={`arrow${stage !== undefined ? ` stage stage-${stage}` : ""}`} pointerEvents="none">
       <path
         d={`M${a[0]},${a[1]} Q${c[0]},${c[1]} ${b[0]},${b[1]}`}
         fill="none"
@@ -776,6 +826,32 @@ function Arrow({ from, to, tone, label }: { from: Pt; to: Pt; tone: HighlightTon
         stroke="#ffffff"
         strokeWidth={1.2}
       />
+      {troops !== undefined && troops > 0 && (
+        <g className="token" opacity={0} ref={token}>
+          <circle r={9} fill="#f2d67a" stroke="#8a6a1e" strokeWidth={0.8} />
+          <circle r={7.2} fill={color} />
+          <text y={3.2} textAnchor="middle" className="pin__t">
+            {troops}
+          </text>
+          <animateMotion
+            dur="1.1s"
+            begin="indefinite"
+            fill="freeze"
+            path={d}
+            calcMode="spline"
+            keySplines="0.4 0 0.2 1"
+            keyTimes="0;1"
+          />
+          <animate
+            attributeName="opacity"
+            values="0;1;1;0"
+            keyTimes="0;0.1;0.8;1"
+            dur="1.3s"
+            begin="indefinite"
+            fill="freeze"
+          />
+        </g>
+      )}
       {label && (
         <g transform={`translate(${c[0].toFixed(1)} ${(c[1] + lift * 0.45).toFixed(1)})`}>
           <circle r={8.5} fill="#ffffff" />
@@ -793,16 +869,18 @@ function Banner({ seat }: { seat: SeatStyle }) {
   const x = -HEX * 0.5;
   const y = -HEX * SQUASH * 0.15;
   return (
-    <g transform={`translate(${x} ${y})`} className="banner">
-      <line x1={0} y1={0} x2={0} y2={-26} stroke="#ffffff" strokeWidth={1.6} strokeLinecap="round" />
-      <path
-        d="M0 -26 L15 -23 L13 -18.5 L15 -14 L0 -14 Z"
-        fill={seat.color}
-        stroke={seat.deep}
-        strokeWidth={0.8}
-      />
-      <g transform="translate(7.76 -20.04)">
-        <EmblemShape emblem={seat.emblem} size={9.1} color="#ffffff" />
+    <g transform={`translate(${x} ${y})`}>
+      <g className="banner raise">
+        <line x1={0} y1={0} x2={0} y2={-26} stroke="#ffffff" strokeWidth={1.6} strokeLinecap="round" />
+        <path
+          d="M0 -26 L15 -23 L13 -18.5 L15 -14 L0 -14 Z"
+          fill={seat.color}
+          stroke={seat.deep}
+          strokeWidth={0.8}
+        />
+        <g transform="translate(7.76 -20.04)">
+          <EmblemShape emblem={seat.emblem} size={9.1} color="#ffffff" />
+        </g>
       </g>
     </g>
   );

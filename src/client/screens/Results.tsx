@@ -6,7 +6,7 @@ import { getLayout, orientLayout } from "../../domain/hex/layout.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import type { MatchResults, RoomView } from "../../shared/view.ts";
 import { HexMap } from "../map/HexMap.tsx";
-import { seatStyle } from "../play/describe.ts";
+import { seatStyle, tileName } from "../play/describe.ts";
 import { Avatar } from "../components/Avatar.tsx";
 import { AnimatedNumber, Btn, Ring } from "../components/ui.tsx";
 import { useRemaining } from "../lib/clock.ts";
@@ -19,6 +19,33 @@ const END_TEXT: Record<MatchResults["endReason"], string> = {
   forfeit: "Won by forfeit: every other player left",
   players: "Ended: every player left",
 };
+
+/** Where a player's Influence came from (SPEC §14), from the server's standings. */
+function Breakdown({ p }: { p: MatchResults["standings"][number] }) {
+  const pincers = p.pincerWins ?? 0;
+  const betrayals = p.betrayals ?? 0;
+  const otherPact = p.pactInfluence - 2 * pincers + 2 * betrayals;
+  const parts: [string, number][] = [
+    [`${p.territories} territories`, p.territories],
+    ["CORE", p.holdsCore ? 5 : 0],
+    ["Mission", p.missionInfluence],
+    [`${pincers} Pincer${pincers === 1 ? "" : "s"} supported`, 2 * pincers],
+    [`${betrayals} betrayal${betrayals === 1 ? "" : "s"}`, -2 * betrayals],
+    ["PACTs", otherPact],
+  ];
+  return (
+    <span className="res-breakdown" aria-label="Influence breakdown">
+      {parts
+        .filter(([, v], i) => i === 0 || v !== 0)
+        .map(([label, v]) => (
+          <span key={label} className={`chip${v < 0 ? " is-neg" : ""}`}>
+            {label} {v >= 0 ? "+" : "−"}
+            {Math.abs(v)}
+          </span>
+        ))}
+    </span>
+  );
+}
 
 export function Results({
   view,
@@ -65,7 +92,6 @@ export function Results({
   const seats = [...r.standings]
     .sort((a, b) => a.seat - b.seat)
     .map((p) => ({ ...seatStyle(p), faded: p.departed }));
-  const mySeat = r.standings.find((p) => p.id === view.you)?.seat ?? null;
 
   return (
     <div className="results">
@@ -100,9 +126,24 @@ export function Results({
                 : "You win!"
               : `${winners.map((w) => w.name).join(" & ")} ${winners.length > 1 ? "share first place" : "wins"}!`}
         </h1>
+        {r.endReason === "core" && winners[0] && (
+          <p className="core-why">
+            <b>{winners[0].name}</b> took the CORE and kept it for 3 turn ends in a row while still qualified:
+            at least 9 territories
+            {r.coreGate !== null && r.coreGate !== undefined ? (
+              <>
+                {" "}
+                and <b>{tileName(layout, r.coreGate, seats)}</b>, a captured Gate joined to their Home Base
+              </>
+            ) : (
+              " and a usable Gate joined to their Home Base"
+            )}
+            .
+          </p>
+        )}
         <p className="muted">
           {r.turnsPlayed} of {r.totalTurns} turns · {r.players} players · Influence: +1 per territory, +5 for
-          the CORE, +3 for a mission, ±2 for PACTs
+          the CORE, +3 for a mission, +2 per Pincer supported, −2 per betrayal
         </p>
       </motion.section>
 
@@ -135,14 +176,8 @@ export function Results({
                         Mission: {MISSIONS[p.mission].name} {p.missionDone ? "✓ +3" : "(not completed)"}
                       </span>
                     )}
-                    {p.pactInfluence !== 0 && (
-                      <span className="muted">
-                        {" "}
-                        · PACTs {p.pactInfluence > 0 ? "+" : ""}
-                        {p.pactInfluence}
-                      </span>
-                    )}
                   </span>
+                  {!p.departed && <Breakdown p={p} />}
                 </div>
                 <span className="rank-score" style={{ color: COLORS[p.color].deep }} title="Influence">
                   <AnimatedNumber value={p.influence} />
@@ -158,7 +193,6 @@ export function Results({
             layout={layout}
             territories={r.board}
             seats={seats}
-            focusSeat={mySeat}
             coreHold={r.core.holder !== null ? { seat: r.core.holder, hold: r.core.hold } : null}
           />
         </section>

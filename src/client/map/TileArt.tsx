@@ -429,7 +429,7 @@ export const GateArch = memo(function GateArch({
       )}
       {/* the controller's banner: changes the moment the Gate is captured */}
       {controller && (
-        <g className="gate-banner">
+        <g className="gate-banner raise" key={controller.color}>
           <line x1={22} y1={y + 2} x2={22} y2={y - 42} stroke={GOLD_DARK} strokeWidth={2.2} />
           <circle cx={22} cy={y - 43} r={2} fill={GOLD_LIGHT} />
           <path d={`M22 ${y - 41} h17 v20 l-8.5 -4 l-8.5 4 Z`} fill={controller.color} stroke={controller.deep} strokeWidth={0.8} />
@@ -475,7 +475,7 @@ export const CoreSpire = memo(function CoreSpire({ holder }: { holder: ArtFactio
       <path d="M0 -82 L9 -64 L0 -48 L-9 -64 Z" fill="#5fd4ff" stroke="#e9fbff" strokeWidth={1.2} />
       <path d="M0 -82 L9 -64 L0 -64 Z" fill="#b4efff" />
       {holder && (
-        <g transform="translate(0 -30)">
+        <g transform="translate(0 -30)" className="raise" key={holder.color}>
           <Standard x={30} y={2} h={44} f={holder} scale={0.8} />
         </g>
       )}

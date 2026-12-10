@@ -442,12 +442,16 @@ export interface Standing {
   territories: number;
   troops: number;
   holdsCore: boolean;
-  /** SPEC §14: +1 per territory, +5 for the CORE, +3 for the mission, +2 per Joint Strike partner win, −2 per betrayal. */
+  /** SPEC §14: +1 per territory, +5 for the CORE, +3 for the mission, +2 per Pincer supporter win, −2 per betrayal. */
   influence: number;
   /** The mission term alone (secret until the results, I-24). */
   missionInfluence: number;
   /** The PACT terms alone (public). */
   pactInfluence: number;
+  /** Pincers this seat supported that captured their target (+2 each). */
+  pincerWins: number;
+  /** Truces this seat betrayed (−2 each). */
+  betrayals: number;
   departed: boolean;
   winner: boolean;
   rank: number;
@@ -485,6 +489,8 @@ export function standings(g: GameState): Standing[] {
       influence: t.territories + (t.holdsCore ? CORE_INFLUENCE : 0) + missionInf + pactInf,
       missionInfluence: missionInf,
       pactInfluence: pactInf,
+      pincerWins: departed ? 0 : (g.pacts.partnerWins[seat] ?? 0),
+      betrayals: departed ? 0 : g.pacts.betrayals.filter((b) => b.seat === seat).length,
       departed,
       winner: false,
       rank: 0,

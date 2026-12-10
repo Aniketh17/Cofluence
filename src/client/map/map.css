@@ -187,3 +187,43 @@
     bottom: 8px;
   }
 }
+
+/* ─── resolution replay ─────────────────────────────────── */
+.hexmap .stage {
+  animation: stage-in 0.45s var(--ease) both;
+}
+.hexmap .stage-0 {
+  animation-delay: 0.1s;
+}
+.hexmap .stage-1 {
+  animation-delay: 1.2s;
+}
+.hexmap .stage-2 {
+  animation-delay: 2.4s;
+}
+@keyframes stage-in {
+  from {
+    opacity: 0;
+  }
+}
+/* a banner or standard rises when its holder changes (it re-mounts) */
+.hexmap .raise {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: banner-raise 0.7s var(--spring) both;
+}
+@keyframes banner-raise {
+  from {
+    transform: scaleY(0.1);
+    opacity: 0;
+  }
+}
+.hexmap .hold circle {
+  transition: fill 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hexmap .stage,
+  .hexmap .raise {
+    animation: none;
+  }
+}

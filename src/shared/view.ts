@@ -131,6 +131,10 @@ export interface StandingView {
   /** Influence terms, revealed with the results. */
   missionInfluence: number;
   pactInfluence: number;
+  /** Pincers supported that captured their target (+2 each); absent in older stored results. */
+  pincerWins?: number;
+  /** Truces betrayed (−2 each); absent in older stored results. */
+  betrayals?: number;
   /** The secret mission, revealed on the results screen. */
   mission: MissionId | null;
   missionDone: boolean;
@@ -148,6 +152,8 @@ export interface MatchResults {
   endReason: EndReason;
   standings: StandingView[];
   core: CoreState;
+  /** On a CORE victory: the winner's usable Gate joined to their Home Base at the end, if any. */
+  coreGate?: number | null;
   board: Territory[];
 }
 
