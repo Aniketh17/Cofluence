@@ -355,7 +355,7 @@
     grid-template-columns: 1fr;
   }
   .play-map {
-    height: 64dvh;
+    height: clamp(340px, 112vw, 64dvh);
     min-height: 340px;
   }
 }
@@ -643,4 +643,24 @@
   margin: 0 0 6px;
   color: var(--sky-700);
   font-size: 0.86rem;
+}
+
+/* the viewer's CORE assault checklist */
+.core-checklist {
+  list-style: none;
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(201, 162, 62, 0.1);
+  border: 1px solid rgba(201, 162, 62, 0.35);
+  display: grid;
+  gap: 3px;
+  font-size: 12.5px;
+}
+.core-checklist li {
+  color: var(--ink-600, #56698f);
+}
+.core-checklist li.ok {
+  color: #15803d;
+  font-weight: 600;
 }

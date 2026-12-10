@@ -19,7 +19,7 @@
     radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, 0.35), transparent 55%),
     radial-gradient(ellipse at 75% 80%, rgba(20, 150, 190, 0.35), transparent 60%),
     repeating-radial-gradient(circle at 40% 60%, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 22px),
-    linear-gradient(170deg, #7fe0ee 0%, #3cc4dc 45%, #1fa6cf 100%);
+    linear-gradient(170deg, #8ee6ec 0%, #3fc7d4 45%, #1ea3bf 100%);
 }
 .hexmap__water::after {
   content: "";
@@ -113,8 +113,8 @@
   z-index: 2;
 }
 .hexmap__controls button {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
   border: 1px solid var(--glass-border);
   background: var(--glass-strong);
@@ -126,13 +126,44 @@
 .hexmap__controls .hexmap__fit {
   font-size: 12px;
 }
+/* the controls never swallow taps meant for the board around them */
+.hexmap__controls {
+  pointer-events: none;
+}
+.hexmap__controls button {
+  pointer-events: auto;
+}
+
+/* ─── Roman art: Gates, CORE, standards ─────────────────── */
+.hexmap .gate-free {
+  font: 800 9px var(--font-display);
+  fill: #ffffff;
+}
+.hexmap .gate-mark__t {
+  font: 800 7px var(--font-display);
+  letter-spacing: 0.04em;
+  fill: #ffffff;
+}
+.hexmap .gate-mark--open rect {
+  animation: lit-fill 1.6s ease-in-out infinite;
+}
+.hexmap .pulse {
+  animation: core-pulse 2.4s ease-in-out infinite;
+}
+@keyframes core-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .hexmap__water::after,
   .hexmap .lit-ring,
   .hexmap .lit-fill,
   .hexmap .shield,
-  .hexmap .bridge-flow {
+  .hexmap .bridge-flow,
+  .hexmap .pulse,
+  .hexmap .gate-mark--open rect {
     animation: none;
   }
 }
@@ -148,4 +179,11 @@
   stroke: #0f2147;
   stroke-width: 5px;
   animation: none;
+}
+@media (max-width: 640px) {
+  .hexmap__controls {
+    flex-direction: row;
+    right: 8px;
+    bottom: 8px;
+  }
 }

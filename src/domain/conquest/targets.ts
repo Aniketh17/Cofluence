@@ -67,6 +67,31 @@ export function eligibleGates(s: BoardState, seat: number): number[] {
   return s.layout.gates.filter((g) => linked.has(g) && mayUseGate(s.layout, seat, g));
 }
 
+/**
+ * How one Gate stands for a seat, for the board's Gate markers (shown without a tooltip):
+ * - "open": owned, usable and joined to the Home Base: a CORE assault may start there;
+ * - "cut": owned and usable, but the route to the Home Base is broken;
+ * - "closed": the Gate of the seat's own original region, never usable by it (G-2);
+ * - "reach": not owned, but next to the seat's connected territory, so it can be taken;
+ * - "none": none of the above.
+ */
+export type GateAccess = "open" | "cut" | "closed" | "reach" | "none";
+
+/** GateAccess for every Gate tile, keyed by tile id. */
+export function gateAccess(s: BoardState, seat: number): Map<number, GateAccess> {
+  const linked = connectedToHome(s, seat);
+  const out = new Map<number, GateAccess>();
+  for (const g of s.layout.gates) {
+    const usable = mayUseGate(s.layout, seat, g);
+    let a: GateAccess = "none";
+    if (!usable && s.layout.version !== 1) a = "closed";
+    else if (owns(s, seat, g)) a = !usable ? "none" : linked.has(g) ? "open" : "cut";
+    else if (s.layout.adjacency[g]!.some((n) => linked.has(n))) a = "reach";
+    out.set(g, a);
+  }
+  return out;
+}
+
 /** Former name of eligibleGates. */
 export const connectedGates = eligibleGates;
 

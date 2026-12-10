@@ -11,7 +11,6 @@ import { add, hexKey } from "../../domain/hex/coords.ts";
 import type { BoardLayout, BoardTile } from "../../domain/hex/layout.ts";
 import type { Territory } from "../../domain/conquest/targets.ts";
 import { EmblemShape } from "../components/Emblem.tsx";
-import { FacilityDefs } from "../board/Facility.tsx";
 import { shade } from "../board/iso.tsx";
 import {
   DEPTH,
@@ -26,7 +25,9 @@ import {
   pts,
   type Pt,
 } from "./geometry.ts";
-import { CoreSpire, Facility, GateArch, HomeKeep, TerrainDetail } from "./TileArt.tsx";
+import { CoreSpire, Facility, GateArch, GateRibbon, HomeKeep, TerrainDetail, type GateMark } from "./TileArt.tsx";
+
+export type { GateMark } from "./TileArt.tsx";
 import "./map.css";
 
 export interface SeatStyle {
@@ -87,6 +88,11 @@ export interface HexMapProps {
   /** Optional region tint per tile (seat or null), for the fairness view. */
   regions?: readonly (number | null)[] | null;
   coreHold?: { seat: number; hold: number } | null;
+  /**
+   * What each Gate means for the viewing player (open, cut off, closed to them, in reach), shown
+   * as a ribbon on the Gate itself. Omit for spectators and decorative maps.
+   */
+  gateMarks?: ReadonlyMap<number, GateMark> | null;
   focusSeat?: number | null;
   showIds?: boolean;
   /** Small labelled markers drawn above tiles (e.g. the player's numbered orders). */
@@ -131,18 +137,19 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
   const bounds = useMemo(() => {
     const xs = centers.map((c) => c[0]);
     const ys = centers.map((c) => c[1]);
-    const pad = HEX * 1.4;
+    // Tight framing: enough room above for the standards, below for the cliffs.
+    const pad = HEX * 1.15;
     return {
       x0: Math.min(...xs) - pad,
       x1: Math.max(...xs) + pad,
-      y0: Math.min(...ys) - HEX * 1.8,
-      y1: Math.max(...ys) + HEX * 1.6 + DEPTH,
+      y0: Math.min(...ys) - HEX * 2.1,
+      y1: Math.max(...ys) + HEX * 1.1 + DEPTH,
     };
   }, [centers]);
 
   const fitK = useMemo(() => {
     if (!size.w || !size.h) return 1;
-    return Math.min(size.w / (bounds.x1 - bounds.x0), size.h / (bounds.y1 - bounds.y0)) * 0.96;
+    return Math.min(size.w / (bounds.x1 - bounds.x0), size.h / (bounds.y1 - bounds.y0)) * 0.98;
   }, [size, bounds]);
 
   const [cam, setCam] = useState<Cam | null>(null);
@@ -273,6 +280,14 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
     e.preventDefault();
   };
 
+  /** The faction engraved on a Gate's plaque: its original region (null for a Free Gate). */
+  const gateOriginStyle = (id: number): SeatStyle | null => {
+    const i = layout.gates.indexOf(id);
+    if (i < 0) return null;
+    const o = layout.gateOrigin[i];
+    return o === null || o === undefined ? null : (seats[o] ?? null);
+  };
+
   const label = (t: BoardTile): string => {
     if (props.tileLabel) return props.tileLabel(t.id);
     const ter = territories[t.id]!;
@@ -301,7 +316,6 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
         height="100%"
         aria-hidden={props.onTileTap ? undefined : true}
       >
-        <FacilityDefs />
         <MapDefs />
         {cam && (
           <g transform={`translate(${cam.x.toFixed(1)} ${cam.y.toFixed(1)}) scale(${cam.k.toFixed(4)})`}>
@@ -313,7 +327,7 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
                   <polygon
                     key={t.id}
                     points={pts(corners(cx + 6, cy + DEPTH + 26, HEX * (t.kind === "core" ? 1.2 : 1.02)))}
-                    fill="#0b6a8a"
+                    fill="#0a5f73"
                   />
                 );
               })}
@@ -324,7 +338,6 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
                 key={t.id}
                 tile={t}
                 at={centers[t.id]!}
-                territory={territories[t.id]!}
                 seat={territories[t.id]!.owner === null ? null : (seats[territories[t.id]!.owner!] ?? null)}
                 frontOpen={[0, 1, 2].map((d) => !present.has(hexKey(add(t.hex, EDGE_DIRS[d]!))))}
                 borders={EDGE_DIRS.map((_, d) => {
@@ -342,15 +355,42 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
                 }
                 selected={props.selected === t.id}
                 marked={!!props.marked?.has(t.id)}
+                gateOrigin={gateOriginStyle(t.id)}
                 region={props.regions?.[t.id] ?? null}
                 regionStyle={props.regions?.[t.id] != null ? (seats[props.regions[t.id]!] ?? null) : null}
-                hold={t.kind === "core" ? (props.coreHold ?? null) : null}
                 showId={!!props.showIds}
                 label={props.onTileTap ? label(t) : null}
                 onTap={tap}
                 onHover={props.onTileHover}
               />
             ))}
+            {/* labels above all the artwork, so nothing in front can hide them */}
+            <g pointerEvents="none" className="map-labels">
+              {order.map((t) => {
+                const ter = territories[t.id]!;
+                const isCore = t.kind === "core";
+                const size = isCore ? HEX * 1.22 : HEX;
+                const [x, y] = centers[t.id]!;
+                const lift = props.selected === t.id ? -5 : 0;
+                const mark = t.kind === "gate" ? props.gateMarks?.get(t.id) : undefined;
+                const hold = isCore ? props.coreHold : null;
+                return (
+                  <g key={t.id} transform={`translate(${x.toFixed(1)} ${(y + lift).toFixed(1)})`}>
+                    {mark && mark !== "none" && <GateRibbon mark={mark} />}
+                    {(ter.troops > 0 || isCore) && (
+                      <TroopBadge
+                        x={size * 0.5}
+                        y={size * SQUASH * 0.5}
+                        troops={ter.troops}
+                        seat={ter.owner === null ? null : (seats[ter.owner] ?? null)}
+                        neutralCore={isCore && ter.owner === null}
+                      />
+                    )}
+                    {hold && hold.hold > 0 && <HoldRing size={size} hold={hold.hold} />}
+                  </g>
+                );
+              })}
+            </g>
             {props.arrows?.map((a, i) => (
               <Arrow
                 key={`a${i}`}
@@ -429,13 +469,26 @@ function MapDefs() {
         </feMerge>
       </filter>
       <linearGradient id="cliff" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#c99a63" />
-        <stop offset="1" stopColor="#9a6c43" />
+        <stop offset="0" stopColor="#c49662" />
+        <stop offset="1" stopColor="#8a5e38" />
       </linearGradient>
       <linearGradient id="rockUnder" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stopColor="#5465c8" />
-        <stop offset="1" stopColor="#3a4596" />
+        <stop offset="0" stopColor="#7a5634" />
+        <stop offset="1" stopColor="#4a321e" />
       </linearGradient>
+      <linearGradient id="marble" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#ffffff" />
+        <stop offset="0.6" stopColor="#e6e9ec" />
+        <stop offset="1" stopColor="#c9ced4" />
+      </linearGradient>
+      <radialGradient id="coreGlow">
+        <stop offset="0" stopColor="rgba(140,230,255,0.95)" />
+        <stop offset="1" stopColor="rgba(140,230,255,0)" />
+      </radialGradient>
+      <radialGradient id="moat">
+        <stop offset="0.5" stopColor="#2fb8cf" />
+        <stop offset="1" stopColor="#2fb8cf" stopOpacity="0" />
+      </radialGradient>
       <radialGradient id="shieldGrad" cx="0.5" cy="0.35" r="0.7">
         <stop offset="0" stopColor="#ffffff" stopOpacity="0.55" />
         <stop offset="0.6" stopColor="#8fe3ff" stopOpacity="0.32" />
@@ -443,10 +496,10 @@ function MapDefs() {
       </radialGradient>
       {(
         [
-          ["meadow", "#a6e57f", "#7fcf68"],
-          ["grove", "#8fd877", "#62bb5c"],
-          ["highland", "#cfe08f", "#a9c873"],
-          ["shore", "#b6ea8a", "#f2dfa4"],
+          ["meadow", "#9bd36a", "#78bb55"],
+          ["grove", "#7fc35e", "#5a9f47"],
+          ["highland", "#c7d68a", "#a2b66c"],
+          ["shore", "#a9d97a", "#ead9a0"],
         ] as const
       ).map(([id, a, b]) => (
         <linearGradient key={id} id={`terrain-${id}`} x1="0" y1="0" x2="0.4" y2="1">
@@ -474,15 +527,16 @@ const Bridges = memo(function Bridges({
   const core = centers[layout.coreId]!;
   return (
     <g className="bridges">
+      <ellipse cx={core[0]} cy={core[1] + 8} rx={HEX * 2.4} ry={HEX * 2.4 * SQUASH} fill="url(#moat)" />
       {layout.gates.map((g) => {
         const gate = centers[g]!;
-        const a = lerp(gate, core, 0.32);
-        const b = lerp(core, gate, 0.38);
+        const a = lerp(gate, core, 0.3);
+        const b = lerp(core, gate, 0.42);
         const dx = b[0] - a[0];
         const dy = b[1] - a[1];
         const len = Math.hypot(dx, dy);
-        const nx = (-dy / len) * 5.5;
-        const ny = (dx / len) * 5.5 * 1.4;
+        const nx = (-dy / len) * 7;
+        const ny = (dx / len) * 7 * 1.3;
         const deck: Pt[] = [
           [a[0] + nx, a[1] + ny],
           [b[0] + nx, b[1] + ny],
@@ -490,50 +544,36 @@ const Bridges = memo(function Bridges({
           [a[0] - nx, a[1] - ny],
         ];
         const owner = territories[g]!.owner;
-        const rail = owner === null ? "#f7a23b" : (seats[owner]?.color ?? "#f7a23b");
-        const piers = [0.3, 0.7].map((t) => lerp(a, b, t));
+        const rail = owner === null ? "#d9c79c" : (seats[owner]?.color ?? "#d9c79c");
+        const arches = [0.25, 0.5, 0.75].map((t) => lerp(a, b, t));
         return (
           <g key={g}>
-            {piers.map(([x, y], i) => (
-              <rect
+            {arches.map(([x, y], i) => (
+              <path
                 key={i}
-                x={x - 2.2}
-                y={y}
-                width={4.4}
-                height={22}
-                rx={1.5}
-                fill="#dfe7f2"
-                stroke="#b9c6d8"
+                d={`M${x - 6} ${y + 4} V${y + 18} H${x - 3} A3 3 0 0 1 ${x + 3} ${y + 18} H${x + 6} V${y + 4} Z`}
+                fill="#b9a77d"
+                stroke="#8f7f5c"
                 strokeWidth={0.6}
               />
             ))}
-            <polygon points={pts(deck.map(([x, y]) => [x, y + 3.5] as Pt))} fill="#b9c6d8" />
-            <polygon points={pts(deck)} fill="#f7fafd" stroke="#c9d5e5" strokeWidth={0.8} />
+            <polygon points={pts(deck.map(([x, y]) => [x, y + 5] as Pt))} fill="#9c8f74" />
+            <polygon points={pts(deck)} fill="#efe6d2" stroke="#b9a77d" strokeWidth={1} />
             <line
               x1={deck[0]![0]}
-              y1={deck[0]![1]}
+              y1={deck[0]![1] - 2}
               x2={deck[1]![0]}
-              y2={deck[1]![1]}
+              y2={deck[1]![1] - 2}
               stroke={rail}
-              strokeWidth={1.6}
+              strokeWidth={2}
             />
             <line
               x1={deck[3]![0]}
-              y1={deck[3]![1]}
+              y1={deck[3]![1] - 2}
               x2={deck[2]![0]}
-              y2={deck[2]![1]}
+              y2={deck[2]![1] - 2}
               stroke={rail}
-              strokeWidth={1.6}
-            />
-            <line
-              x1={a[0]}
-              y1={a[1]}
-              x2={b[0]}
-              y2={b[1]}
-              stroke="#8fe3ff"
-              strokeWidth={1.2}
-              strokeDasharray="3 5"
-              className="bridge-flow"
+              strokeWidth={2}
             />
           </g>
         );
@@ -547,7 +587,6 @@ const Bridges = memo(function Bridges({
 interface TileProps {
   tile: BoardTile;
   at: Pt;
-  territory: Territory;
   seat: SeatStyle | null;
   frontOpen: boolean[];
   borders: boolean[];
@@ -556,9 +595,9 @@ interface TileProps {
   dim: boolean;
   selected: boolean;
   marked: boolean;
+  gateOrigin: SeatStyle | null;
   region: number | null;
   regionStyle: SeatStyle | null;
-  hold: { seat: number; hold: number } | null;
   showId: boolean;
   /** Set when the map is interactive: the tile is a keyboard-reachable button while highlighted. */
   label: string | null;
@@ -567,7 +606,7 @@ interface TileProps {
 }
 
 const HexTile = memo(function HexTile(p: TileProps) {
-  const { tile, territory, seat } = p;
+  const { tile, seat } = p;
   const [cx, cy] = p.at;
   const isCore = tile.kind === "core";
   const size = isCore ? HEX * 1.22 : HEX;
@@ -576,7 +615,7 @@ const HexTile = memo(function HexTile(p: TileProps) {
   const inner = corners(0, 0, size * INNER);
   const seed = Math.abs(tile.hex.q * 31 + tile.hex.r * 17 + 7);
 
-  const rim = seat ? seat.color : isCore ? "#e9f1fa" : "#79c766";
+  const rim = seat ? seat.color : isCore ? "#f1ece0" : tile.kind === "gate" ? "#e8e2cf" : "#6fb552";
   const open = isCore ? [true, true, true] : p.frontOpen;
 
   return (
@@ -630,7 +669,7 @@ const HexTile = memo(function HexTile(p: TileProps) {
       <polygon points={pts(top)} fill={rim} stroke="rgba(20,70,40,.28)" strokeWidth={1} />
       <polygon
         points={pts(inner)}
-        fill={isCore ? "#f4f8fd" : `url(#terrain-${tile.terrain})`}
+        fill={isCore ? "#f6f2e8" : tile.kind === "gate" ? "#ece6d3" : `url(#terrain-${tile.terrain})`}
         stroke={seat ? shade(seat.color, -0.25) : "rgba(30,90,40,.18)"}
         strokeWidth={seat ? 1.2 : 0.8}
       />
@@ -658,12 +697,12 @@ const HexTile = memo(function HexTile(p: TileProps) {
       <g pointerEvents="none">
         {tile.kind === "land" && <TerrainDetail terrain={tile.terrain} seed={seed} />}
         {tile.kind === "land" && tile.facility && <Facility type={tile.facility} />}
-        {tile.kind === "home" && <HomeKeep color={seat?.color ?? "#b8c4d6"} />}
-        {tile.kind === "gate" && <GateArch />}
-        {isCore && <CoreSpire />}
+        {tile.kind === "home" && <HomeKeep f={seat ?? NEUTRAL_ART} />}
+        {tile.kind === "gate" && <GateArch origin={p.gateOrigin} controller={seat} />}
+        {isCore && <CoreSpire holder={seat} />}
 
-        {/* banner of the owner (not on the Home Base, whose keep flies its own) */}
-        {seat && tile.kind !== "home" && !isCore && <Banner seat={seat} />}
+        {/* banner of the owner (Home Bases, Gates and the CORE fly their own) */}
+        {seat && tile.kind === "land" && <Banner seat={seat} />}
 
         {p.fortified && <Shield size={size} />}
         {seat?.faded && <polygon points={pts(top)} fill="#eef3f9" opacity={0.6} />}
@@ -694,19 +733,6 @@ const HexTile = memo(function HexTile(p: TileProps) {
       )}
       {p.selected && <polygon points={pts(top)} fill="none" stroke="#ffffff" strokeWidth={3.4} />}
 
-      {/* troops: always readable, front-right of the tile */}
-      <g pointerEvents="none">
-        {(territory.troops > 0 || isCore) && (
-          <TroopBadge
-            x={size * 0.5}
-            y={size * SQUASH * 0.5}
-            troops={territory.troops}
-            seat={seat}
-            neutralCore={isCore && territory.owner === null}
-          />
-        )}
-        {p.hold && p.hold.hold > 0 && <HoldRing size={size} hold={p.hold.hold} />}
-      </g>
       {p.showId && (
         <text x={-size * 0.5} y={size * SQUASH * 0.55} className="tile-id">
           {tile.id}
@@ -715,6 +741,8 @@ const HexTile = memo(function HexTile(p: TileProps) {
     </g>
   );
 });
+
+const NEUTRAL_ART = { color: "#b8c4d6", deep: "#6b7a99", emblem: "eagle" as EmblemId };
 
 function Arrow({ from, to, tone, label }: { from: Pt; to: Pt; tone: HighlightTone; label?: string }) {
   const a = lerp(from, to, 0.18);
@@ -796,8 +824,8 @@ function TroopBadge({
   const fill = seat ? seat.color : neutralCore ? "#6b7a99" : "#8a98b5";
   return (
     <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} className="troops">
-      <circle r={10.5} fill="#ffffff" />
-      <circle r={8.6} fill={fill} />
+      <circle r={11} fill="#f2d67a" stroke="#8a6a1e" strokeWidth={0.8} />
+      <circle r={8.8} fill={fill} />
       <text y={3.6} textAnchor="middle" className="troops__n">
         {troops}
       </text>

@@ -28,6 +28,7 @@ import {
   CORE_OPENS_TURN,
   coreAttackSources,
   eligibleGates,
+  gateAccess,
   qualification,
   validTargets,
   type BoardState,
@@ -257,6 +258,33 @@ function pincerSetup(n: number, owner = 1) {
   put(g, s.b, s.q, 6);
   return { g, L, ...s };
 }
+
+describe("Gate markers for the viewer (gateAccess)", () => {
+  it.each(COUNTS)("%iP: own Gate closed, a captured linked Gate open, a cut one cut, a neighbour in reach", (n) => {
+    const g = createGame(n);
+    const l = getLayout(n);
+    const access = gateAccess(bs(g), 0);
+    // At the start a seat holds only its own region's Gate (Free Gates are neutral).
+    for (const gate of l.gates) {
+      const origin = l.gateOrigin[l.gates.indexOf(gate)];
+      if (origin === 0) expect(access.get(gate)).toBe("closed");
+      else expect(access.get(gate)).not.toBe("open");
+    }
+    const target = usableGatesByDistance(l, 0)[0]!;
+    const route = routeTo(l, 0, target);
+    // Own everything on the route except the Gate: the Gate is now in reach.
+    for (const id of route.slice(1, -1)) put(g, id, 0, 2);
+    expect(gateAccess(bs(g), 0).get(target)).toBe("reach");
+    // Take the Gate: open.
+    put(g, target, 0, 3);
+    expect(gateAccess(bs(g), 0).get(target)).toBe("open");
+    // Break the route: cut off.
+    if (route.length > 2) {
+      put(g, route[1]!, null, 1);
+      expect(gateAccess(bs(g), 0).get(target)).toBe("cut");
+    }
+  });
+});
 
 describe("Pincer PACT", () => {
   it("partners are the target owner's two ring neighbours, skipping departed seats", () => {

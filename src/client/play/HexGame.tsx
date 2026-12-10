@@ -39,6 +39,8 @@ import {
 } from "../../domain/conquest/orders.ts";
 import {
   CORE_OPENS_TURN,
+  available,
+  gateAccess,
   qualification,
   validTargets,
   type BoardState,
@@ -108,6 +110,10 @@ export function HexGame({
   );
   const me = m.me;
   const mySeat = me?.seat ?? null;
+  const gateMarks = useMemo(
+    () => (mySeat === null ? null : gateAccess(board, mySeat)),
+    [board, mySeat],
+  );
   const slots: OrderSlots = useMemo(() => me?.orders ?? [null, null, null], [me?.orders]);
   const planning = m.phase === "planning" && me !== null && m.seats[me.seat]?.status === "active";
   const locked = !!me?.locked;
@@ -517,6 +523,7 @@ export function HexGame({
             pins={pins}
             arrows={arrows}
             coreHold={m.core.holder !== null ? { seat: m.core.holder, hold: m.core.hold } : null}
+            gateMarks={gateMarks}
             onTileTap={onTileTap}
             tileLabel={(id) => {
               const t = m.territories[id]!;
@@ -1053,6 +1060,35 @@ function Roster({
   );
 }
 
+/**
+ * The viewer's own path to a CORE assault, step by step (GATE_REDESIGN.md §A3): what is done and
+ * what is missing, in the order a player works through it.
+ */
+function CoreChecklist({ m, board, you }: { m: MatchView; board: BoardState; you: number }) {
+  const q = qualification(board, you);
+  const access = gateAccess(board, you);
+  const held = [...access.values()].some((a) => a === "open" || a === "cut");
+  const open = q.gates;
+  const armed = open.some((g) => available(board.territories[g]!) > 0);
+  const own = board.layout.version !== 1;
+  const items: [boolean, string][] = [
+    [q.territories >= q.needed, `${q.territories}/${q.needed} territories (Gates count, the CORE doesn't)`],
+    [held, own ? "Hold a Gate that isn't your own region's" : "Hold your Gate"],
+    [open.length > 0, "That Gate is joined to your Home Base by your territory"],
+    [armed, "The Gate has troops to send across its bridge"],
+    [m.turn >= CORE_OPENS_TURN, `Turn ${CORE_OPENS_TURN} or later (now turn ${m.turn})`],
+  ];
+  return (
+    <ul className="core-checklist" aria-label="Your CORE assault checklist">
+      {items.map(([ok, text]) => (
+        <li key={text} className={ok ? "ok" : ""}>
+          <span aria-hidden="true">{ok ? "✓" : "○"}</span> {text}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Public CORE tracker (SPEC §9): every player's progress to qualification, and the holder's Hold. */
 /** The fewest troops a lone attack must send to take an unheld CORE with this guardian and event. */
 function guardianNeed(guardian: number, event: MatchView["event"]): number {
@@ -1091,6 +1127,7 @@ function CoreTracker({ m, board, you }: { m: MatchView; board: BoardState; you: 
           )}
         </p>
       )}
+      {you !== null && holder !== you && <CoreChecklist m={m} board={board} you={you} />}
       <ul className="qual-list">
         {m.seats
           .filter((s) => s.status === "active")
@@ -1117,8 +1154,9 @@ function CoreTracker({ m, board, you }: { m: MatchView; board: BoardState; you: 
           })}
       </ul>
       <p className="muted tiny">
-        Qualify with 9 territories and an unbroken chain from your Home Base to a Gate, then attack from that
-        Gate (from turn {CORE_OPENS_TURN}). Hold the CORE with the chain intact for 3 turns to win.
+        Qualify with 9 territories and a captured Gate (never your own region's) joined to your Home Base,
+        then attack from that Gate across its bridge (from turn {CORE_OPENS_TURN}). Hold the CORE for 3 turns
+        while still qualified to win; losing qualification resets the Hold to 0.
       </p>
     </section>
   );
