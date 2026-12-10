@@ -55,7 +55,8 @@ import { EventCard } from "./EventCard.tsx";
 import { EVENTS, fortifyBonusFor, sideModifierFor } from "../../domain/conquest/events.ts";
 import { FORTIFY_BONUS, fight } from "../../domain/conquest/resolve.ts";
 import type { MatchView, RoomView, SeatView } from "../../shared/view.ts";
-import { HexMap, type MapArrow, type MapPin } from "../map/HexMap.tsx";
+import { type MapArrow, type MapPin } from "../map/HexMap.tsx";
+import { Board } from "../board3d/Board.tsx";
 import { Avatar } from "../components/Avatar.tsx";
 import { Btn, Modal, Ring } from "../components/ui.tsx";
 import { SoundToggle } from "../components/SoundToggle.tsx";
@@ -538,7 +539,7 @@ export function HexGame({
       style={insets.bottom ? ({ "--hud-cmd": `${insets.bottom}px` } as React.CSSProperties) : undefined}
     >
       <section className="play-map" ref={mapRef} aria-label="Game map">
-        <HexMap
+        <Board
           layout={layout}
           territories={m.territories}
           seats={seats}

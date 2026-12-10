@@ -181,6 +181,15 @@ Each fills a detail the approved text leaves open. None changes an approved effe
 | I-49 | **Textures are tiled SVG patterns**, with four rotated or offset variants per ground type chosen by the tile seed, flattened to match the 2.5D view. Faction colour is applied as a dye under black-with-alpha shade maps (linen, stone), so the colour stays exact. | Real material without visible repeats, and colours that still identify players.                          |
 | I-50 | **Glyphs are SVG paths, not Unicode zodiac characters.**                                                                                                                                                                                                             | iOS draws the Unicode signs as colour emoji.                                                             |
 
+## The 3D board — approved 2026-12-10
+
+| ID   | Choice                                                                                                                                                                                                                                                                                    | Why                                                                 |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| H-43 | **The board is a real-time 3D Roman island** (three.js through React Three Fiber) wherever WebGL2 works. The SVG map stays as the fallback, while the 3D board loads, and with `?board=2d`. Rules, ownership, territories and connections are unchanged: both boards draw the same props. | The owner's reference image and brief ("Cinematic 3D Roman World"). |
+| I-51 | **Procedural island, CC0 materials.** Terrain, cliffs, buildings and trees are generated in code from the layout and merged per material (few draw calls). Surfaces use Poly Haven 1k CC0 maps and a Poly Haven sky HDRI. No downloaded 3D models.                                        | Small download, works on phones, no licence risk.                   |
+| I-52 | **Readability first.** Medallion numbers, Gate ribbons, order pins and arrows are drawn on top of the scenery and never hidden by it; the camera is a fixed oblique view (40°) with pan and zoom but no rotation.                                                                         | Players must read the board at a glance, as on the SVG map.         |
+| I-53 | **One WebGL board per page.** The How to Play illustrations keep the SVG map.                                                                                                                                                                                                             | Phones limit WebGL contexts and memory.                             |
+
 ## Open
 
 Mission balance is reviewed during multiplayer playtests (H-30).

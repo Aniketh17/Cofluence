@@ -19,7 +19,7 @@ import { getLayout, type BoardLayout } from "../../domain/hex/layout.ts";
 import { createGame } from "../../domain/conquest/game.ts";
 import { EVENTS, EVENT_IDS } from "../../domain/conquest/events.ts";
 import { MISSIONS, MISSION_IDS } from "../../domain/conquest/missions.ts";
-import { HexMap, type HighlightTone } from "../map/HexMap.tsx";
+import { HexMap as Board, type HighlightTone } from "../map/HexMap.tsx";
 import { seatStyle } from "../play/describe.ts";
 
 const KEY = "confluence.onboarded.v2";
@@ -100,7 +100,7 @@ function Art({ kind, phone }: { kind: string; phone: boolean }) {
   if (phone)
     return (
       <div className="ob-map">
-        <HexMap
+        <Board
           layout={layout}
           territories={board}
           seats={DEMO_SEATS}
@@ -119,8 +119,7 @@ function Art({ kind, phone }: { kind: string; phone: boolean }) {
         )}
       </div>
     );
-  if (kind === "board")
-    return <HexMap layout={layout} territories={board} seats={DEMO_SEATS} focusSeat={0} />;
+  if (kind === "board") return <Board layout={layout} territories={board} seats={DEMO_SEATS} focusSeat={0} />;
   return (
     <div className="ob-icons">
       {(icons.length ? icons : [Flag]).map((I, i) => (

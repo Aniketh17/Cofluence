@@ -27,12 +27,18 @@ const GateLab = import.meta.env.DEV
   ? lazy(() => import("./gatelab/GateLab.tsx").then((m) => ({ default: m.GateLab })))
   : null;
 
+// The 3D board's test page (docs/BOARD_3D.md): dev server only until the 3D board ships.
+const Board3DLab = import.meta.env.DEV
+  ? lazy(() => import("./board3d/Board3DLab.tsx").then((m) => ({ default: m.Board3DLab })))
+  : null;
+
 export type Route =
   | { name: "home" }
   | { name: "create" }
   | { name: "room"; code: string }
   | { name: "lab" }
   | { name: "gates" }
+  | { name: "board3d" }
   | { name: "tutorial" };
 
 function parse(path: string): Route {
@@ -42,6 +48,7 @@ function parse(path: string): Route {
   if (path === "/tutorial") return { name: "tutorial" };
   if (BoardLab && path === "/lab") return { name: "lab" }; // Phase 1 prototype, dev server only
   if (GateLab && path === "/gates") return { name: "gates" }; // Contested Gates prototype, dev server only
+  if (Board3DLab && path === "/board3d") return { name: "board3d" }; // 3D board, dev server only
   return { name: "home" };
 }
 const toPath = (r: Route) =>
@@ -53,9 +60,11 @@ const toPath = (r: Route) =>
         ? "/lab"
         : r.name === "gates"
           ? "/gates"
-          : r.name === "tutorial"
-            ? "/tutorial"
-            : "/";
+          : r.name === "board3d"
+            ? "/board3d"
+            : r.name === "tutorial"
+              ? "/tutorial"
+              : "/";
 
 export function App() {
   const [route, setRoute] = useState<Route>(() => parse(location.pathname));
@@ -99,6 +108,11 @@ export function App() {
             {route.name === "gates" && GateLab && (
               <Suspense fallback={null}>
                 <GateLab />
+              </Suspense>
+            )}
+            {route.name === "board3d" && Board3DLab && (
+              <Suspense fallback={null}>
+                <Board3DLab />
               </Suspense>
             )}
             {route.name === "tutorial" && <Tutorial go={go} />}

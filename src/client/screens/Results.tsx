@@ -5,7 +5,8 @@ import { faction } from "../../domain/constants.ts";
 import { getLayout, orientLayout } from "../../domain/hex/layout.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import type { MatchResults, RoomView } from "../../shared/view.ts";
-import { HexMap, type MapPin } from "../map/HexMap.tsx";
+import { type MapPin } from "../map/HexMap.tsx";
+import { Board } from "../board3d/Board.tsx";
 import { describeTimeline, roman, seatStyle, tileName } from "../play/describe.ts";
 import { usePhoneLandscape } from "../components/OrientationGate.tsx";
 import { matchStage, STANDARD_TURNS, OVERTIME_BLOCK_TURNS } from "../../domain/conquest/stage.ts";
@@ -192,7 +193,7 @@ export function Results({
           <div className={`results-tabpanel results-tabpanel--${tab}`} role="tabpanel">
             {tab === "board" && (
               <div className="results-board">
-                <HexMap
+                <Board
                   layout={layout}
                   territories={r.board}
                   seats={seats}
@@ -423,7 +424,7 @@ export function Results({
 
         <section className="panel panel-pad results-board">
           <h2>Final board</h2>
-          <HexMap
+          <Board
             layout={layout}
             territories={r.board}
             seats={seats}

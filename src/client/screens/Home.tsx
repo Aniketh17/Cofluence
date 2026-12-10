@@ -4,7 +4,8 @@ import { ArrowRight, BookOpen, GraduationCap, Plus, ShieldCheck, Users, Zap } fr
 import { getLayout } from "../../domain/hex/layout.ts";
 import { hexDistance } from "../../domain/hex/coords.ts";
 import type { Territory } from "../../domain/conquest/targets.ts";
-import { HexMap, type SeatStyle } from "../map/HexMap.tsx";
+import { type SeatStyle } from "../map/HexMap.tsx";
+import { Board } from "../board3d/Board.tsx";
 import { seatStyle } from "../play/describe.ts";
 import { Btn } from "../components/ui.tsx";
 import { SoundToggle } from "../components/SoundToggle.tsx";
@@ -162,7 +163,7 @@ export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => v
           transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
           aria-hidden="true"
         >
-          <HexMap layout={DEMO_LAYOUT} territories={territories} seats={DEMO_SEATS} />
+          <Board layout={DEMO_LAYOUT} territories={territories} seats={DEMO_SEATS} />
         </motion.section>
       </main>
     </div>

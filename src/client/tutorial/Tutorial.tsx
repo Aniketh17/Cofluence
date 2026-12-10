@@ -32,7 +32,8 @@ import {
   RESOLUTION_MS,
   type GameState,
 } from "../../domain/conquest/game.ts";
-import { HexMap, type MapArrow, type MapPin } from "../map/HexMap.tsx";
+import { type MapArrow, type MapPin } from "../map/HexMap.tsx";
+import { Board } from "../board3d/Board.tsx";
 import { Btn } from "../components/ui.tsx";
 import { sfx } from "../lib/sfx.ts";
 import { COMMAND_LABEL, describeBattle, seatStyle, tileName } from "../play/describe.ts";
@@ -285,7 +286,7 @@ function Step({
   return (
     <div className="play-body tut-body">
       <section className="play-map">
-        <HexMap
+        <Board
           layout={layout}
           territories={board}
           seats={SEATS}
