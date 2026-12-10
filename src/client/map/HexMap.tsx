@@ -10,6 +10,7 @@ import type { EmblemId } from "../../domain/constants.ts";
 import { add, hexKey } from "../../domain/hex/coords.ts";
 import type { BoardLayout, BoardTile } from "../../domain/hex/layout.ts";
 import type { Territory } from "../../domain/conquest/targets.ts";
+import { Maximize2 } from "lucide-react";
 import { EmblemShape } from "../components/Emblem.tsx";
 import { shade } from "../board/iso.tsx";
 import {
@@ -109,7 +110,18 @@ export interface HexMapProps {
    * as a ribbon on the Gate itself. Omit for spectators and decorative maps.
    */
   gateMarks?: ReadonlyMap<number, GateMark> | null;
+  /** @deprecated The map always opens on Fit (FINAL LOCK §7); kept so older callers compile. */
   focusSeat?: number | null;
+  /**
+   * Remember the player's own pan and zoom under this key for the browser tab (sessionStorage),
+   * and keep it across resizes and rotation. Without a key the map always fits the board.
+   */
+  cameraKey?: string;
+  /**
+   * Screen space covered by floating controls (px). Fit frames the board inside the rest, so the
+   * HUD never hides a tile at the default view; the map still draws (and pans) underneath.
+   */
+  insets?: { top: number; right: number; bottom: number; left: number };
   showIds?: boolean;
   /** Small labelled markers drawn above tiles (e.g. the player's numbered orders). */
   pins?: readonly MapPin[];
@@ -163,40 +175,63 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
     };
   }, [centers]);
 
+  const ins = props.insets ?? NO_INSETS;
+  const free = useMemo(
+    () => ({
+      w: Math.max(80, size.w - ins.left - ins.right),
+      h: Math.max(80, size.h - ins.top - ins.bottom),
+      cx: ins.left + Math.max(80, size.w - ins.left - ins.right) / 2,
+      cy: ins.top + Math.max(80, size.h - ins.top - ins.bottom) / 2,
+    }),
+    [size, ins.top, ins.right, ins.bottom, ins.left],
+  );
   const fitK = useMemo(() => {
     if (!size.w || !size.h) return 1;
-    return Math.min(size.w / (bounds.x1 - bounds.x0), size.h / (bounds.y1 - bounds.y0)) * 0.98;
-  }, [size, bounds]);
+    return Math.min(free.w / (bounds.x1 - bounds.x0), free.h / (bounds.y1 - bounds.y0)) * 0.98;
+  }, [size, free, bounds]);
 
   const [cam, setCam] = useState<Cam | null>(null);
+  /** The player's own view, relative to the board (centre in board units, zoom × Fit); null = Fit. */
+  const rel = useRef<{ cx: number; cy: number; z: number } | null>(readCam(props.cameraKey));
+  const userMoved = useRef(false);
   const fit = useCallback(() => {
+    rel.current = null;
+    userMoved.current = false;
+    writeCam(props.cameraKey, null);
     setCam({
       k: fitK,
-      x: size.w / 2 - ((bounds.x0 + bounds.x1) / 2) * fitK,
-      y: size.h / 2 - ((bounds.y0 + bounds.y1) / 2) * fitK,
+      x: free.cx - ((bounds.x0 + bounds.x1) / 2) * fitK,
+      y: free.cy - ((bounds.y0 + bounds.y1) / 2) * fitK,
     });
-  }, [fitK, size, bounds]);
+  }, [fitK, free, bounds, props.cameraKey]);
 
-  // Initial view: on small screens zoom in on the player's own Home Base; otherwise fit the board.
-  const focus = props.focusSeat;
+  // The map opens on Fit (FINAL LOCK §7). A view the player chose is kept across resizes and
+  // rotation, relative to the board, and restored when they come back in the same tab.
   useEffect(() => {
     if (!size.w) return;
-    // A phone (not merely a narrow panel on a large screen).
-    const small = size.w < 640 && window.innerWidth < 760;
-    if (small && focus !== null && focus !== undefined && layout.homes[focus] !== undefined) {
-      const k = Math.max(fitK, 1.15 * (size.w / 390));
-      const home = centers[layout.homes[focus]!]!;
-      const mid: Pt = lerp(home, [0, 0], 0.35);
-      setCam({ k, x: size.w / 2 - mid[0] * k, y: size.h / 2 - mid[1] * k });
+    const r = rel.current;
+    if (r) {
+      const k = fitK * r.z;
+      setCam({ k, x: free.cx - r.cx * k, y: free.cy - r.cy * k });
     } else fit();
-    // re-frame when the board or viewport changes, not on every highlight
+    // re-frame when the board, viewport or HUD changes, not on every highlight
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [layout, size.w, size.h, focus]);
+  }, [layout, size.w, size.h, free.cx, free.cy, free.w, free.h]);
+
+  // Record the view after the player pans or zooms.
+  useEffect(() => {
+    if (!cam || !userMoved.current || !size.w) return;
+    rel.current = { cx: (free.cx - cam.x) / cam.k, cy: (free.cy - cam.y) / cam.k, z: cam.k / fitK };
+    const id = window.setTimeout(() => writeCam(props.cameraKey, rel.current), 250);
+    return () => window.clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cam]);
 
   const clampK = (k: number) => Math.min(Math.max(k, fitK * 0.7), fitK * 4.5);
 
   const zoomAt = useCallback(
     (sx: number, sy: number, factor: number) => {
+      userMoved.current = true;
       setCam((c) => {
         if (!c) return c;
         const k = clampK(c.k * factor);
@@ -240,6 +275,7 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
     if (!drag.current.moved && Math.hypot(dx, dy) < 3) return;
     if (!drag.current.moved) (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     drag.current.moved = true;
+    userMoved.current = true;
     setCam((c) => (c ? { ...c, x: c.x + dx, y: c.y + dy } : c));
   };
   const onPointerUp = (e: React.PointerEvent) => {
@@ -294,6 +330,7 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
     };
     if (pan[e.key]) {
       const [dx, dy] = pan[e.key]!;
+      userMoved.current = true;
       setCam((c) => (c ? { ...c, x: c.x + dx, y: c.y + dy } : c));
     } else if (e.key === "+" || e.key === "=") zoomAt(size.w / 2, size.h / 2, 1.25);
     else if (e.key === "-" || e.key === "_") zoomAt(size.w / 2, size.h / 2, 0.8);
@@ -332,6 +369,11 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
       onWheel={onWheel}
     >
       <div className="hexmap__water" aria-hidden="true" />
+      <div className="hexmap__clouds" aria-hidden="true">
+        <i />
+        <i />
+        <i />
+      </div>
       <svg
         className="hexmap__svg"
         width="100%"
@@ -341,6 +383,7 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
         <MapDefs />
         {cam && (
           <g transform={`translate(${cam.x.toFixed(1)} ${cam.y.toFixed(1)}) scale(${cam.k.toFixed(4)})`}>
+            <Sea layout={layout} centers={centers} bounds={bounds} motion={motion} />
             {/* soft shadows of the floating land on the water */}
             <g opacity={0.22} filter="url(#mapBlur)">
               {layout.tiles.map((t) => {
@@ -465,20 +508,56 @@ export const HexMap = memo(function HexMap(props: HexMapProps) {
           </g>
         )}
       </svg>
-      <div className="hexmap__controls">
+      <div
+        className="hexmap__controls"
+        style={props.insets ? { right: ins.right + 10, bottom: ins.bottom + 10 } : undefined}
+      >
         <button type="button" aria-label="Zoom in" onClick={() => zoomAt(size.w / 2, size.h / 2, 1.25)}>
           +
         </button>
         <button type="button" aria-label="Zoom out" onClick={() => zoomAt(size.w / 2, size.h / 2, 0.8)}>
           −
         </button>
-        <button type="button" aria-label="Fit board" className="hexmap__fit" onClick={fit}>
-          Fit
+        <button
+          type="button"
+          aria-label="Fit the whole board"
+          title="Fit the whole board (0)"
+          className="hexmap__fit"
+          onClick={fit}
+        >
+          <Maximize2 size={16} aria-hidden="true" />
+          <span>Fit</span>
         </button>
       </div>
     </div>
   );
 });
+
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+const CAM_PREFIX = "confluence.cam.";
+function readCam(key: string | undefined): { cx: number; cy: number; z: number } | null {
+  if (!key || typeof sessionStorage === "undefined") return null;
+  try {
+    const v = JSON.parse(sessionStorage.getItem(CAM_PREFIX + key) ?? "null") as unknown;
+    if (v && typeof v === "object") {
+      const { cx, cy, z } = v as Record<string, unknown>;
+      if ([cx, cy, z].every((n) => typeof n === "number" && Number.isFinite(n)))
+        return { cx, cy, z } as never;
+    }
+  } catch {
+    /* storage unavailable or corrupt: fit instead */
+  }
+  return null;
+}
+function writeCam(key: string | undefined, v: { cx: number; cy: number; z: number } | null) {
+  if (!key || typeof sessionStorage === "undefined") return;
+  try {
+    if (v) sessionStorage.setItem(CAM_PREFIX + key, JSON.stringify(v));
+    else sessionStorage.removeItem(CAM_PREFIX + key);
+  } catch {
+    /* storage unavailable: the view just isn't remembered */
+  }
+}
 
 function MapDefs() {
   return (
@@ -505,6 +584,40 @@ function MapDefs() {
         <stop offset="0" stopColor="#ffffff" />
         <stop offset="0.6" stopColor="#e6e9ec" />
         <stop offset="1" stopColor="#c9ced4" />
+      </linearGradient>
+      <linearGradient id="clothFolds" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#000" stopOpacity="0.22" />
+        <stop offset="0.2" stopColor="#fff" stopOpacity="0.16" />
+        <stop offset="0.42" stopColor="#000" stopOpacity="0.14" />
+        <stop offset="0.62" stopColor="#fff" stopOpacity="0.2" />
+        <stop offset="0.84" stopColor="#000" stopOpacity="0.16" />
+        <stop offset="1" stopColor="#000" stopOpacity="0.3" />
+      </linearGradient>
+      <radialGradient id="goldMedal" cx="0.35" cy="0.3" r="0.8">
+        <stop offset="0" stopColor="#fff4c2" />
+        <stop offset="0.45" stopColor="#e7c35a" />
+        <stop offset="1" stopColor="#9a7420" />
+      </radialGradient>
+      {/* sunlight from the upper left across each tile's surface */}
+      <radialGradient id="tileLight" cx="0.3" cy="0.2" r="0.9">
+        <stop offset="0" stopColor="#fffbe8" stopOpacity="0.34" />
+        <stop offset="0.55" stopColor="#fffbe8" stopOpacity="0" />
+        <stop offset="1" stopColor="#13311d" stopOpacity="0.14" />
+      </radialGradient>
+      {/* fine grass texture, tiled across the land */}
+      <pattern id="grassTex" width="14" height="9" patternUnits="userSpaceOnUse">
+        <path
+          d="M2 7 l1 -2.4 M5 6 l0.6 -2 M9 8 l-0.8 -2.2 M12 5 l0.8 -2"
+          stroke="#3f7f33"
+          strokeWidth="0.6"
+          strokeLinecap="round"
+        />
+        <circle cx="7" cy="2" r="0.6" fill="#e6f5b4" />
+      </pattern>
+      <linearGradient id="fall" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#e9fbff" stopOpacity="0.95" />
+        <stop offset="0.7" stopColor="#a8e6f2" stopOpacity="0.65" />
+        <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
       </linearGradient>
       <radialGradient id="coreGlow">
         <stop offset="0" stopColor="rgba(140,230,255,0.95)" />
@@ -535,6 +648,84 @@ function MapDefs() {
     </defs>
   );
 }
+
+// --- sea ----------------------------------------------------------------------------------------
+
+/**
+ * The sea around the floating islands, in board coordinates so it pans and zooms with the map:
+ * a ring of foam below the land, wave crests and sun glints. One animated group each, so it stays
+ * cheap on phones; still for players who ask for reduced motion.
+ */
+const Sea = memo(function Sea({
+  layout,
+  centers,
+  bounds,
+  motion,
+}: {
+  layout: BoardLayout;
+  centers: Pt[];
+  bounds: { x0: number; x1: number; y0: number; y1: number };
+  motion: boolean;
+}) {
+  const w = bounds.x1 - bounds.x0;
+  const h = bounds.y1 - bounds.y0;
+  const crests = Array.from({ length: 90 }, (_, i) => {
+    const x = bounds.x0 - w * 0.6 + noise(i * 7 + 1) * w * 2.2;
+    const y = bounds.y0 - h * 0.5 + noise(i * 13 + 5) * h * 2;
+    const s = 6 + noise(i * 3 + 2) * 12;
+    return { x, y, s };
+  });
+  const glints = Array.from({ length: 22 }, (_, i) => ({
+    x: bounds.x0 - w * 0.3 + noise(i * 29 + 3) * w * 1.6,
+    y: bounds.y0 - h * 0.2 + noise(i * 31 + 9) * h * 1.4,
+    d: (noise(i * 5) * 3).toFixed(2),
+  }));
+  return (
+    <g className="sea" pointerEvents="none">
+      {/* light shallows and foam where the islands meet the water */}
+      <g opacity={0.5} filter="url(#mapBlur)">
+        {layout.tiles.map((t) => {
+          const [cx, cy] = centers[t.id]!;
+          return (
+            <polygon
+              key={t.id}
+              points={pts(corners(cx, cy + DEPTH + 34, HEX * (t.kind === "core" ? 1.45 : 1.3)))}
+              fill="#bff3f5"
+            />
+          );
+        })}
+      </g>
+      <g className={motion ? "sea__crests" : undefined}>
+        {crests.map((c, i) => (
+          <path
+            key={i}
+            d={`M${c.x} ${c.y} q${c.s / 2} ${-c.s / 4} ${c.s} 0 q${c.s / 2} ${-c.s / 4} ${c.s} 0`}
+            stroke="#ffffff"
+            strokeOpacity={0.34}
+            strokeWidth={1.3}
+            fill="none"
+            strokeLinecap="round"
+          />
+        ))}
+      </g>
+      <g>
+        {glints.map((g, i) => (
+          <ellipse
+            key={i}
+            cx={g.x}
+            cy={g.y}
+            rx={3.2}
+            ry={0.9}
+            fill="#ffffff"
+            className={motion ? "sea__glint" : undefined}
+            style={motion ? { animationDelay: `${g.d}s` } : undefined}
+            opacity={0.6}
+          />
+        ))}
+      </g>
+    </g>
+  );
+});
 
 // --- bridges -----------------------------------------------------------------------------------
 
@@ -685,7 +876,43 @@ const HexTile = memo(function HexTile(p: TileProps) {
               fill="url(#cliff)"
               style={{ filter: e === 2 ? "brightness(1.08)" : e === 0 ? "brightness(0.9)" : undefined }}
             />
+            {/* stone strata across the cliff face */}
+            <path
+              d={`M${a[0]} ${a[1] + DEPTH * 0.42} L${b[0]} ${b[1] + DEPTH * 0.42} M${a[0]} ${a[1] + DEPTH * 0.74} L${b[0]} ${b[1] + DEPTH * 0.74}`}
+              stroke="rgba(90,55,25,.35)"
+              strokeWidth={0.9}
+            />
+            <path
+              d={`M${lerp(a, b, 0.3)[0]} ${lerp(a, b, 0.3)[1] + DEPTH * 0.42} v${DEPTH * 0.32} M${lerp(a, b, 0.7)[0]} ${lerp(a, b, 0.7)[1] + DEPTH * 0.74} v${DEPTH * 0.26}`}
+              stroke="rgba(90,55,25,.25)"
+              strokeWidth={0.7}
+            />
             <polygon points={pts([a, b, [b[0], b[1] + 3], [a[0], a[1] + 3]])} fill="#5aa94a" />
+            {/* grass hanging over the lip */}
+            <path
+              d={`M${a[0]} ${a[1] + 2.5} Q${mid[0]} ${mid[1] + 6} ${b[0]} ${b[1] + 2.5}`}
+              stroke="#4c9a3f"
+              strokeWidth={2}
+              fill="none"
+            />
+            {tile.kind === "land" && e === 1 && seed % 5 === 0 && (
+              <g className="waterfall">
+                <path
+                  d={`M${mid[0] - 2.6} ${mid[1] + 1} C${mid[0] - 3} ${mid[1] + 8} ${mid[0] - 3.5} ${mid[1] + hang * 0.6} ${mid[0] - 4.5} ${mid[1] + hang + 6} L${mid[0] + 4.5} ${mid[1] + hang + 6} C${mid[0] + 3.5} ${mid[1] + hang * 0.6} ${mid[0] + 3} ${mid[1] + 8} ${mid[0] + 2.6} ${mid[1] + 1} Z`}
+                  fill="url(#fall)"
+                />
+                <path
+                  d={`M${mid[0] - 0.8} ${mid[1] + 2} V${mid[1] + hang}`}
+                  stroke="#ffffff"
+                  strokeWidth={1.1}
+                  strokeLinecap="round"
+                  strokeDasharray={`${hang * 0.4} ${hang * 0.3}`}
+                  opacity={0.7}
+                  className="waterfall__stream"
+                />
+                <ellipse cx={mid[0]} cy={mid[1] + hang + 6} rx={7} ry={2.4} fill="#ffffff" opacity={0.5} />
+              </g>
+            )}
           </g>
         );
       })}
@@ -698,7 +925,9 @@ const HexTile = memo(function HexTile(p: TileProps) {
         stroke={seat ? shade(seat.color, -0.25) : "rgba(30,90,40,.18)"}
         strokeWidth={seat ? 1.2 : 0.8}
       />
+      {tile.kind === "land" && <polygon points={pts(inner)} fill="url(#grassTex)" opacity={0.55} />}
       {seat && !isCore && <polygon points={pts(inner)} fill={seat.color} opacity={0.12} />}
+      <polygon points={pts(top)} fill="url(#tileLight)" />
       {p.regionStyle && <polygon points={pts(inner)} fill={p.regionStyle.color} opacity={0.2} />}
 
       {/* country borders: a strong line wherever the neighbour has a different owner */}

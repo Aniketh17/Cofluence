@@ -32,8 +32,9 @@ export function MissionCard({ m, send }: { m: MatchView; send: (c: ClientCommand
           <ScrollText size={16} /> Choose your secret mission
         </h3>
         <p className="muted tiny">
-          Complete it once for <b>+3 troops</b> on your Home Base (up to 8). It is an optional challenge, not a way to win. Nobody else sees it
-          until the results. If you haven't chosen when turn 1 ends, you keep the first.
+          Complete it once for <b>+3 troops</b> on your Home Base (up to 8). It is an optional challenge, not
+          a way to win. Nobody else sees it until the results. If you haven't chosen when turn 1 ends, you
+          keep the first.
         </p>
         <div className="mission-options">
           {mission.offered.map((id, i) => (

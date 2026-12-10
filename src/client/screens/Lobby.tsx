@@ -223,9 +223,7 @@ export function Lobby({
                 >
                   <Play size={20} fill="currentColor" /> Start Match
                 </Btn>
-                <span className="muted tiny cta-hint">
-                  {startHint || `Match with ${count} players`}
-                </span>
+                <span className="muted tiny cta-hint">{startHint || `Match with ${count} players`}</span>
               </>
             ) : (
               <>

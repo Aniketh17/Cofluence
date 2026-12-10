@@ -6,7 +6,7 @@
  * troop limits come from the same domain functions the server validates with, so a choice the
  * player can make here is a choice the server accepts.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Check,
@@ -26,6 +26,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import { CloudSun, Maximize, Minimize, Scale, Smartphone, Target, Users } from "lucide-react";
 import { getLayout, orientLayout } from "../../domain/hex/layout.ts";
 import {
   checkOrders,
@@ -65,10 +66,12 @@ import {
   battleOutlook,
   describeBattle,
   describeOrder,
+  roman,
   seatStyle,
   tileName,
 } from "./describe.ts";
 import "./play.css";
+import "./hud.css";
 
 const COMMANDS: OrderKind[] = ["conquer", "attack", "fortify", "reinforce"];
 const ICON: Record<OrderKind, typeof Flag> = {
@@ -119,6 +122,34 @@ export function HexGame({
   const [slot, setSlot] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmDraw, setConfirmDraw] = useState(false);
+  const wide = useWide();
+  /** The side panel: docked beside the map on wide screens, sliding over it on phones. */
+  const [panel, setPanel] = useState<PanelId | null>(() =>
+    typeof window !== "undefined" && window.matchMedia("(min-width: 1100px) and (min-height: 560px)").matches
+      ? "core"
+      : null,
+  );
+  const docked = wide && panel !== null;
+  const openPanel = (p: PanelId) => setPanel(p);
+  const playRef = useRef<HTMLDivElement>(null);
+  const insets = useHudInsets(playRef, panel, docked);
+  const togglePanel = (p: PanelId) => setPanel((cur) => (cur === p ? null : p));
+  // Wide screens show the turn report as soon as a turn resolves, then go back for planning.
+  useEffect(() => {
+    if (!wide) return;
+    if (m.phase === "resolution") setPanel("report");
+    else if (m.phase === "planning") setPanel((cur) => (cur === "report" ? "core" : cur));
+  }, [m.phase, m.turn, wide]);
+  // Turn 1: the secret mission must be chosen, so its panel opens once on every screen.
+  const missionShown = useRef(false);
+  const mustChoose = !!me && me.mission.chosen === null && m.seats[me.seat]?.status === "active";
+  useEffect(() => {
+    if (mustChoose && !missionShown.current) {
+      missionShown.current = true;
+      setPanel("mission");
+    }
+  }, [mustChoose]);
   /** Partner seat while choosing a Pincer target on the map. */
   const [pactPick, setPactPick] = useState<number | null>(null);
   /** The Pincer lead chosen in the PACT panel (the proposer by default, G-7). */
@@ -264,10 +295,8 @@ export function HexGame({
     sfx.play("select");
     setPactPick(null);
     setDraft({ kind, from: null, to: null, count: 8 });
-    // On a phone the commands sit below the map: bring the board back so its highlighted targets show.
-    const map = mapRef.current;
-    if (map && window.matchMedia("(max-width: 900px)").matches && map.getBoundingClientRect().top < 0)
-      map.scrollIntoView({ behavior: "smooth", block: "start" });
+    // A panel sliding over the map would hide the highlighted targets.
+    if (!docked) setPanel(null);
   };
 
   /** The reason a tapped, non-highlighted territory can't take the current command. */
@@ -402,6 +431,7 @@ export function HexGame({
     else if (["1", "2", "3"].includes(k) && editable) editSlot(Number(k) - 1);
     else if (k === "escape" && pactPick !== null) setPactPick(null);
     else if (k === "escape" && draft) setDraft(null);
+    else if (k === "escape" && panel && !docked) setPanel(null);
     else if (k === "enter" && pending && el?.tagName !== "BUTTON") confirm();
     else if (k === "l" && planning) toggleLock();
     else return;
@@ -488,92 +518,139 @@ export function HexGame({
   const lockedCount = m.seats.filter((s) => s.status === "active" && s.locked).length;
   const activeCount = m.seats.filter((s) => s.status === "active").length;
   const placed = slots.filter(Boolean).length;
+  const incoming = me?.pacts.proposals.filter((p) => p.to === me.seat).length ?? 0;
+  const needMission = !!me && m.seats[me.seat]?.status === "active" && me.mission.chosen === null;
+  const drawAt = me?.drawAllowedFrom ?? 1;
+  const canDraw = planning && !m.draw && m.turn >= drawAt;
+  const tabBadge: Partial<Record<PanelId, string>> = {
+    pacts: incoming ? String(incoming) : undefined,
+    mission: needMission ? "!" : undefined,
+    report: resolving ? "•" : undefined,
+  };
 
   return (
-    <div className="play">
-      <header className="play-top">
-        <div className="brand brand--sm">
+    <div
+      ref={playRef}
+      className={`play hud${wide ? " is-wide" : " is-compact"}${docked ? " is-docked" : ""}`}
+      style={insets.bottom ? ({ "--hud-cmd": `${insets.bottom}px` } as React.CSSProperties) : undefined}
+    >
+      <section className="play-map" ref={mapRef} aria-label="Game map">
+        <HexMap
+          layout={layout}
+          territories={m.territories}
+          seats={seats}
+          fortified={resolving ? new Set(report?.fortified ?? []) : myShields}
+          highlight={
+            pactTargets
+              ? { ids: pactTargets, tone: "attack" }
+              : targets
+                ? { ids: targets, tone: draft!.kind }
+                : null
+          }
+          dimOthers={!!draft || pactTargets !== null}
+          selected={draft?.to ?? null}
+          marked={marked}
+          pins={pins}
+          arrows={arrows}
+          coreHold={m.core.holder !== null ? { seat: m.core.holder, hold: m.core.hold } : null}
+          gateMarks={gateMarks}
+          onTileTap={onTileTap}
+          cameraKey={`${view.code}.${m.players}.${m.orientation}`}
+          insets={insets}
+          tileLabel={(id) => {
+            const t = m.territories[id]!;
+            return `${tileName(layout, id, m.seats)}, ${t.owner === null ? "neutral" : (m.seats[t.owner]?.name ?? "")}, ${t.troops} troops`;
+          }}
+        />
+      </section>
+
+      <header className="hud-top">
+        <div className="brand brand--sm hud-brand">
           <span className="brand-mark" aria-hidden="true" />
-          CONFLUENCE
+          <span className="hud-brand__name">CONFLUENCE</span>
         </div>
-        <div className="play-turn">
-          Turn <b>{m.turn}</b>
+        <div className="hud-turn" aria-label={`Turn ${m.turn}`}>
+          <span className="hud-turn__label">Turn</span>
+          <b aria-hidden="true">{roman(m.turn)}</b>
         </div>
         <div className={`play-phase play-phase--${m.phase}`}>
           <Ring
             fraction={total > 0 ? remaining / total : 0}
-            size={34}
+            size={32}
             stroke={4}
             color={
-              m.phase === "planning" ? (remaining < 5000 ? "var(--danger)" : "var(--sky-500)") : "var(--sun)"
+              m.phase === "planning" ? (remaining < 5000 ? "var(--danger)" : "var(--gold)") : "var(--sun)"
             }
           >
             {Math.ceil(remaining / 1000)}
           </Ring>
-          <span>
-            {m.phase === "planning"
-              ? "Planning"
-              : m.phase === "resolution"
-                ? "Results of the turn"
-                : "Match over"}
+          <span className="hud-phase__label">
+            {m.phase === "planning" ? "Planning" : m.phase === "resolution" ? "Resolving" : "Match over"}
           </span>
         </div>
-        <div className="play-top__right">
+        {(m.event || m.nextEvent) && (
+          <button
+            type="button"
+            className="hud-event"
+            onClick={() => openPanel("event")}
+            title={resolving ? "Next turn's event" : "This turn's event"}
+          >
+            <CloudSun size={15} aria-hidden="true" />
+            <span>
+              {resolving && m.nextEvent ? "Next: " : ""}
+              {EVENTS[(resolving ? m.nextEvent : m.event) ?? m.event!]?.name}
+            </span>
+          </button>
+        )}
+        <div className="hud-top__right">
           <span className="play-locks" title="Players who have locked their orders">
             <Lock size={14} /> {lockedCount}/{activeCount}
           </span>
+          <button
+            type="button"
+            className="hud-icon"
+            onClick={() => setConfirmDraw(true)}
+            disabled={!canDraw}
+            title={
+              m.draw
+                ? "A draw vote is open"
+                : m.turn < drawAt
+                  ? `You can propose a draw again on turn ${drawAt}`
+                  : planning
+                    ? "Propose a draw"
+                    : "Draws can be proposed during planning"
+            }
+            aria-label="Propose a draw"
+          >
+            <Scale size={17} />
+          </button>
+          <FullscreenButton />
           <SoundToggle />
-          <Btn
-            className="btn btn--ghost btn--sm"
+          <button
+            type="button"
+            className="hud-icon"
             onClick={() => setConfirmLeave(true)}
             aria-label="Leave match"
           >
-            <LogOut size={16} />
-          </Btn>
+            <LogOut size={17} />
+          </button>
         </div>
       </header>
 
-      <div className="play-body">
-        <section className="play-map" ref={mapRef}>
-          <HexMap
-            layout={layout}
-            territories={m.territories}
-            seats={seats}
-            fortified={resolving ? new Set(report?.fortified ?? []) : myShields}
-            highlight={
-              pactTargets
-                ? { ids: pactTargets, tone: "attack" }
-                : targets
-                  ? { ids: targets, tone: draft!.kind }
-                  : null
-            }
-            dimOthers={!!draft || pactTargets !== null}
-            selected={draft?.to ?? null}
-            marked={marked}
-            focusSeat={mySeat}
-            pins={pins}
-            arrows={arrows}
-            coreHold={m.core.holder !== null ? { seat: m.core.holder, hold: m.core.hold } : null}
-            gateMarks={gateMarks}
-            onTileTap={onTileTap}
-            tileLabel={(id) => {
-              const t = m.territories[id]!;
-              return `${tileName(layout, id, m.seats)}, ${t.owner === null ? "neutral" : (m.seats[t.owner]?.name ?? "")}, ${t.troops} troops`;
-            }}
-          />
-          {pactPick !== null && editable && (
-            <div className="play-hint">
+      {m.draw && <DrawBanner m={m} send={send} />}
+
+      {(pactPick !== null || draft) && editable && (
+        <div className="play-hint hud-hint" role="status">
+          {pactPick !== null ? (
+            <>
               Tap a highlighted rival territory to strike together with {m.seats[pactPick]?.name}.
               {pactTargets && pactTargets.size === 0 && <b> No territory qualifies right now.</b>}
-              {refusal && (
-                <span className="play-hint__why" role="alert">
-                  {refusal}
-                </span>
-              )}
-            </div>
-          )}
-          {draft && editable && (
-            <div className="play-hint">
+              <button type="button" className="hud-hint__x" onClick={() => setPactPick(null)}>
+                Cancel
+              </button>
+            </>
+          ) : draft ? (
+            <>
               {draft.kind === "reinforce" && draft.from === null
                 ? "Tap one of your highlighted territories to move troops from."
                 : draft.to === null
@@ -582,169 +659,269 @@ export function HexGame({
                     ? "Tap another of your territories next to the target to send from there instead."
                     : null}
               {targets && targets.size === 0 && <b> No valid targets for this command right now.</b>}
-              {refusal && (
-                <span className="play-hint__why" role="alert">
-                  {refusal}
-                </span>
+              {!pending && (
+                <button type="button" className="hud-hint__x" onClick={() => setDraft(null)}>
+                  Cancel
+                </button>
               )}
-            </div>
+            </>
+          ) : null}
+          {refusal && (
+            <span className="play-hint__why" role="alert">
+              {refusal}
+            </span>
           )}
-        </section>
+        </div>
+      )}
 
-        <aside className="play-side">
-          <EventCard m={m} />
-          {resolving ? (
-            <TurnReportPanel m={m} layout={layout} />
-          ) : (
-            <section className="card orders">
-              <div className="card-head">
-                <h3>Your orders</h3>
-                <span className="muted tiny">{placed}/3 placed · unused orders are fine</span>
-              </div>
-              <ol className="slots">
-                {slots.map((o, i) => (
-                  <li
-                    key={i}
-                    className={`slot${i === slot && editable ? " is-active" : ""}${o ? " is-filled" : ""}`}
-                    onClick={() => editSlot(i)}
-                    tabIndex={editable ? 0 : undefined}
-                    role={editable ? "button" : undefined}
-                    aria-label={`Order ${i + 1}: ${o ? describeOrder(o, layout, m.seats) : "empty"}`}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        editSlot(i);
-                      }
-                    }}
-                  >
-                    <span className="slot__n">{i + 1}</span>
-                    {o ? (
-                      <>
-                        <span className={`slot__icon tone-${o.kind}`}>
-                          {(() => {
-                            const I = ICON[o.kind];
-                            return <I size={15} />;
-                          })()}
-                        </span>
-                        <span className="slot__text">{describeOrder(o, layout, m.seats)}</span>
-                        {editable && (
-                          <button
-                            type="button"
-                            className="slot__x"
-                            aria-label={`Clear order ${i + 1}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              clearSlot(i);
-                            }}
-                          >
-                            <X size={14} />
-                          </button>
-                        )}
-                      </>
-                    ) : (
-                      <span className="slot__text muted">
-                        {i === slot && editable ? "Choose a command below" : "Empty: holds"}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ol>
+      <nav className="hud-tabs" aria-label="Panels">
+        {PANELS.map((p) => {
+          const I = p.icon;
+          if (p.id === "report" && !m.lastReport) return null;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              className={`hud-tab${panel === p.id ? " is-on" : ""}`}
+              aria-pressed={panel === p.id}
+              aria-controls="hud-panel"
+              onClick={() => togglePanel(p.id)}
+              title={p.label}
+            >
+              <I size={19} aria-hidden="true" />
+              <span className="hud-tab__label">{p.label}</span>
+              {tabBadge[p.id] && <i className="hud-badge">{tabBadge[p.id]}</i>}
+            </button>
+          );
+        })}
+      </nav>
 
-              {editable && (
+      <AnimatePresence>
+        {panel && (
+          <motion.aside
+            key="panel"
+            id="hud-panel"
+            className="hud-panel"
+            initial={{ x: 40, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 40, opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            aria-label={PANELS.find((p) => p.id === panel)?.label}
+          >
+            <div className="hud-panel__head">
+              <h2>{PANELS.find((p) => p.id === panel)?.label}</h2>
+              <button
+                type="button"
+                className="hud-icon"
+                onClick={() => setPanel(null)}
+                aria-label="Close panel"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="hud-panel__body">
+              {panel === "event" && (
                 <>
-                  <div className="commands" role="group" aria-label="Commands">
-                    {COMMANDS.map((k) => {
-                      const I = ICON[k];
-                      return (
-                        <button
-                          key={k}
-                          type="button"
-                          className={`cmd tone-${k}${draft?.kind === k ? " is-on" : ""}`}
-                          onClick={() => pickCommand(k)}
-                          aria-keyshortcuts={k[0]!.toUpperCase()}
-                          aria-pressed={draft?.kind === k}
-                        >
-                          <I size={18} />
-                          {COMMAND_LABEL[k]}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {draft && <p className="muted small">{COMMAND_HINT[draft.kind]}</p>}
-                  {draft && pending && (
-                    <Preview
-                      order={pending}
-                      budget={
-                        pending.kind !== "fortify" && mySeat !== null
-                          ? sourceBudget(board, mySeat, slots, slot, pending.from)
-                          : null
-                      }
-                      max={pendingMax}
-                      m={m}
-                      layout={layout}
-                      onCount={(c) => setDraft({ ...draft, count: c })}
-                      onConfirm={confirm}
-                      onCancel={() => setDraft(null)}
-                    />
-                  )}
+                  <EventCard m={m} />
+                  {!m.event && !m.nextEvent && m.turn > 1 && <p className="muted">No event this turn.</p>}
                 </>
               )}
+              {panel === "report" &&
+                (m.lastReport ? (
+                  <TurnReportPanel m={m} layout={layout} />
+                ) : (
+                  <p className="muted">No turn has resolved yet.</p>
+                ))}
+              {panel === "mission" && (
+                <>
+                  <MissionCard m={m} send={send} />
+                  {(!me || m.seats[me.seat]?.status !== "active") && <p className="muted">No mission.</p>}
+                </>
+              )}
+              {panel === "pacts" && (
+                <PactPanel
+                  m={m}
+                  layout={layout}
+                  send={send}
+                  editable={editable}
+                  picking={pactPick}
+                  onPickTarget={(p, lead) => {
+                    setDraft(null);
+                    setRefusal(null);
+                    setPactPick(p);
+                    setPactLead(lead ?? null);
+                    if (p !== null && !docked) setPanel(null);
+                  }}
+                  onAttack={(to) => {
+                    attackTarget(to);
+                    if (!docked) setPanel(null);
+                  }}
+                />
+              )}
+              {panel === "core" && <CoreTracker m={m} board={board} you={mySeat} />}
+              {panel === "players" && (
+                <Roster seats={m.seats} you={mySeat} planning={m.phase === "planning"} truces={m.truces} />
+              )}
+            </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
 
-              {planning && (
-                <Btn
-                  className={`btn btn--block ${locked ? "btn--ghost" : "btn--primary"}`}
-                  sound={null}
-                  onClick={toggleLock}
-                >
-                  {locked ? (
-                    <>
-                      <Unlock size={18} /> Unlock to change orders
-                    </>
-                  ) : (
-                    <>
-                      <Lock size={18} /> Lock orders ({placed}/3)
-                    </>
-                  )}
-                </Btn>
-              )}
-              {locked && (
-                <p className="muted tiny center">
-                  Locked. The turn resolves when everyone has locked, or when time runs out.
-                </p>
-              )}
-              {!planning && me && m.seats[me.seat]?.status === "departed" && (
-                <p className="muted">You left this match.</p>
-              )}
-            </section>
-          )}
-
-          <MissionCard m={m} send={send} />
-          <PactPanel
+      {draft && pending && editable && (
+        <div className="hud-preview">
+          <Preview
+            order={pending}
+            budget={
+              pending.kind !== "fortify" && mySeat !== null
+                ? sourceBudget(board, mySeat, slots, slot, pending.from)
+                : null
+            }
+            max={pendingMax}
             m={m}
             layout={layout}
-            send={send}
-            editable={editable}
-            picking={pactPick}
-            onPickTarget={(p, lead) => {
-              setDraft(null);
-              setRefusal(null);
-              setPactPick(p);
-              setPactLead(lead ?? null);
-              if (p !== null) mapRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-            }}
-            onAttack={attackTarget}
+            onCount={(c) => setDraft({ ...draft, count: c })}
+            onConfirm={confirm}
+            onCancel={() => setDraft(null)}
           />
-          <CoreTracker m={m} board={board} you={mySeat} />
-          <Roster seats={m.seats} you={mySeat} planning={m.phase === "planning"} truces={m.truces} />
-        </aside>
-      </div>
+        </div>
+      )}
+
+      <footer className="hud-command" aria-label="Orders">
+        <ol className="hud-slots" aria-label={`Your orders, ${placed} of 3 placed`}>
+          {slots.map((o, i) => (
+            <li
+              key={i}
+              className={`hud-slot${i === slot && editable ? " is-active" : ""}${o ? " is-filled" : ""}`}
+              onClick={() => editSlot(i)}
+              tabIndex={editable ? 0 : undefined}
+              role={editable ? "button" : undefined}
+              aria-label={`Order ${roman(i + 1)}: ${o ? describeOrder(o, layout, m.seats) : "empty"}`}
+              title={o ? describeOrder(o, layout, m.seats) : "Empty: holds"}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  editSlot(i);
+                }
+              }}
+            >
+              <span className="hud-slot__n" aria-hidden="true">
+                {roman(i + 1)}
+              </span>
+              {o ? (
+                <>
+                  <span className={`slot__icon tone-${o.kind}`} aria-hidden="true">
+                    {(() => {
+                      const I = ICON[o.kind];
+                      return <I size={14} />;
+                    })()}
+                  </span>
+                  <span className="hud-slot__text">{describeOrder(o, layout, m.seats)}</span>
+                  {editable && (
+                    <button
+                      type="button"
+                      className="slot__x"
+                      aria-label={`Clear order ${i + 1}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        clearSlot(i);
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </>
+              ) : (
+                <span className="hud-slot__text muted">{i === slot && editable ? "Choose" : "Holds"}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+
+        {planning ? (
+          <>
+            <div className="hud-commands" role="group" aria-label="Commands">
+              {COMMANDS.map((k) => {
+                const I = ICON[k];
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    className={`cmd tone-${k}${draft?.kind === k ? " is-on" : ""}`}
+                    onClick={() => pickCommand(k)}
+                    disabled={!editable}
+                    aria-keyshortcuts={k[0]!.toUpperCase()}
+                    aria-pressed={draft?.kind === k}
+                    title={COMMAND_HINT[k]}
+                  >
+                    <I size={18} aria-hidden="true" />
+                    <span className="cmd__label">{COMMAND_LABEL[k]}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <Btn
+              className={`btn hud-lock ${locked ? "btn--ghost" : "btn--primary"}`}
+              sound={null}
+              onClick={toggleLock}
+              aria-label={locked ? "Unlock to change orders" : `Lock orders, ${placed} of 3 placed`}
+            >
+              {locked ? <Unlock size={18} /> : <Lock size={18} />}
+              <span>{locked ? "Unlock" : "Lock"}</span>
+            </Btn>
+          </>
+        ) : (
+          <div className="hud-resolving">
+            {me && m.seats[me.seat]?.status === "departed" ? (
+              <span className="muted">You left this match.</span>
+            ) : resolving ? (
+              <>
+                <span>Turn {roman(m.turn)} resolved. The next turn starts shortly.</span>
+                {panel !== "report" && (
+                  <button type="button" className="btn btn--sky btn--sm" onClick={() => openPanel("report")}>
+                    <ScrollText size={16} /> Report
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="muted">Waiting for the match…</span>
+            )}
+          </div>
+        )}
+      </footer>
+
+      <RotatePrompt />
+
+      <Modal open={confirmDraw} label="Propose a draw" onClose={() => setConfirmDraw(false)}>
+        <div className="closed-modal">
+          <h2>Propose a draw?</h2>
+          <p className="muted">
+            Every active player must accept before this turn's planning ends. If anyone declines or doesn't
+            answer, the match continues and you can propose again on turn {m.turn + 3}. An accepted draw ends
+            the match with no winner.
+          </p>
+          <div className="row-gap">
+            <Btn className="btn btn--ghost" onClick={() => setConfirmDraw(false)} autoFocus>
+              Cancel
+            </Btn>
+            <Btn
+              className="btn btn--primary"
+              onClick={() => {
+                send({ t: "draw", action: "propose" });
+                setConfirmDraw(false);
+              }}
+            >
+              <Scale size={18} /> Propose a draw
+            </Btn>
+          </div>
+        </div>
+      </Modal>
 
       <Modal open={confirmLeave} label="Leave match" onClose={() => setConfirmLeave(false)}>
         <div className="closed-modal">
           <h2>Forfeit the match?</h2>
           <p className="muted">
-            Leaving now is a <b>forfeit</b>. You can't rejoin this match and you'll rank last. Your territory
-            becomes neutral and your Home Base is abandoned.
+            Leaving now is a <b>forfeit</b>. You can't rejoin this match. Your territory becomes neutral and
+            your Home Base is abandoned.
           </p>
           <div className="row-gap">
             <Btn className="btn btn--primary" onClick={() => setConfirmLeave(false)} autoFocus>
@@ -756,6 +933,176 @@ export function HexGame({
           </div>
         </div>
       </Modal>
+    </div>
+  );
+}
+
+type PanelId = "event" | "report" | "pacts" | "core" | "mission" | "players";
+const PANELS: { id: PanelId; label: string; icon: typeof Flag }[] = [
+  { id: "report", label: "Turn report", icon: ScrollText },
+  { id: "event", label: "Event", icon: CloudSun },
+  { id: "pacts", label: "PACTs", icon: Handshake },
+  { id: "core", label: "CORE", icon: Crown },
+  { id: "mission", label: "Mission", icon: Target },
+  { id: "players", label: "Players", icon: Users },
+];
+
+/**
+ * Screen space the floating HUD covers, measured from the DOM, so the map fits the board into the
+ * rest. A panel that slides over the map (phones) is not counted: it is temporary.
+ */
+function useHudInsets(root: React.RefObject<HTMLDivElement | null>, panel: string | null, docked: boolean) {
+  const [ins, setIns] = useState({ top: 0, right: 0, bottom: 0, left: 0 });
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const measure = () => {
+      const box = el.getBoundingClientRect();
+      const r = (sel: string) => el.querySelector(sel)?.getBoundingClientRect() ?? null;
+      const top = r(".hud-top");
+      const cmd = r(".hud-command");
+      const tabs = r(".hud-tabs");
+      const pane = docked ? r(".hud-panel") : null;
+      const right = Math.max(tabs ? box.right - tabs.left : 0, pane ? box.right - pane.left : 0);
+      const next = {
+        top: top ? Math.round(top.bottom - box.top) + 6 : 0,
+        bottom: cmd ? Math.round(box.bottom - cmd.top) + 6 : 0,
+        right: Math.round(right) + 4,
+        left: 6,
+      };
+      setIns((p) =>
+        p.top === next.top && p.bottom === next.bottom && p.right === next.right && p.left === next.left
+          ? p
+          : next,
+      );
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    el.querySelectorAll(".hud-top, .hud-command, .hud-tabs").forEach((x) => ro.observe(x));
+    const t = window.setTimeout(measure, 260); // after the panel's slide-in
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(t);
+    };
+  }, [root, panel, docked]);
+  return ins;
+}
+
+/** Wide screens dock the side panel beside the map; phones slide it over the map. */
+function useWide(): boolean {
+  const q = "(min-width: 1100px) and (min-height: 560px)";
+  const [wide, setWide] = useState(() => typeof window !== "undefined" && window.matchMedia(q).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(q);
+    const on = () => setWide(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
+/** The open draw vote (FINAL LOCK §4): every active player must accept; one decline ends it. */
+function DrawBanner({ m, send }: { m: MatchView; send: (c: ClientCommand) => void }) {
+  const d = m.draw!;
+  const active = m.seats.filter((s) => s.status === "active");
+  const yes = active.filter((s) => d.votes[s.seat] === true).length;
+  const mine = m.me ? d.votes[m.me.seat] : undefined;
+  const proposer = m.seats[d.by]?.name ?? "A player";
+  return (
+    <div className="hud-draw" role="alertdialog" aria-label="Draw vote">
+      <Scale size={18} aria-hidden="true" />
+      <span>
+        <b>{m.me?.seat === d.by ? "You" : proposer}</b> proposed a draw · {yes}/{active.length} accepted
+      </span>
+      {mine === null && m.phase === "planning" ? (
+        <span className="row-gap">
+          <Btn className="btn btn--green btn--sm" onClick={() => send({ t: "draw", action: "accept" })}>
+            <Check size={16} /> Accept
+          </Btn>
+          <Btn className="btn btn--danger btn--sm" onClick={() => send({ t: "draw", action: "decline" })}>
+            <X size={16} /> Decline
+          </Btn>
+        </span>
+      ) : (
+        <span className="muted tiny">
+          {mine === true ? "Waiting for every player. No answer by the end of planning means no." : ""}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Full screen, and on Android a landscape lock while in it (explicit tap only, FINAL LOCK §7). */
+function FullscreenButton() {
+  const [on, setOn] = useState(() => typeof document !== "undefined" && !!document.fullscreenElement);
+  useEffect(() => {
+    const f = () => setOn(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", f);
+    return () => document.removeEventListener("fullscreenchange", f);
+  }, []);
+  if (typeof document === "undefined" || !document.fullscreenEnabled) return null;
+  const toggle = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        return;
+      }
+      await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+      const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+      if (window.matchMedia("(pointer: coarse)").matches) await o.lock?.("landscape").catch(() => {});
+    } catch {
+      /* refused by the browser: stay as we are */
+    }
+  };
+  return (
+    <button
+      type="button"
+      className="hud-icon"
+      onClick={() => void toggle()}
+      aria-label={on ? "Exit full screen" : "Full screen"}
+      title={on ? "Exit full screen" : "Full screen"}
+    >
+      {on ? <Minimize size={17} /> : <Maximize size={17} />}
+    </button>
+  );
+}
+
+/**
+ * Phones held upright: ask to rotate (iPhone browsers cannot lock orientation). The player may
+ * carry on in portrait; that choice is kept for the tab.
+ */
+function RotatePrompt() {
+  const [dismissed, setDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem("confluence.portrait") === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (dismissed) return null;
+  return (
+    <div className="rotate-prompt" role="dialog" aria-label="Rotate your phone">
+      <div className="rotate-prompt__card">
+        <Smartphone className="rotate-prompt__phone" size={56} aria-hidden="true" />
+        <h2>Turn your phone sideways</h2>
+        <p className="muted">
+          CONFLUENCE is made for landscape: the whole map fits and the controls stay out of the way.
+        </p>
+        <Btn
+          className="btn btn--ghost btn--sm"
+          onClick={() => {
+            setDismissed(true);
+            try {
+              sessionStorage.setItem("confluence.portrait", "1");
+            } catch {
+              /* not remembered */
+            }
+          }}
+        >
+          Continue in portrait
+        </Btn>
+      </div>
     </div>
   );
 }
@@ -996,7 +1343,8 @@ function TurnReportPanel({ m, layout }: { m: MatchView; layout: ReturnType<typeo
           ))}
           {m.me?.missionJustDone && m.me.mission.chosen && (
             <li className="report-mission">
-              <ScrollText size={14} /> Secret mission complete: {MISSIONS[m.me.mission.chosen].name}! +3 troops on your Home Base.
+              <ScrollText size={14} /> Secret mission complete: {MISSIONS[m.me.mission.chosen].name}! +3
+              troops on your Home Base.
             </li>
           )}
           {mine.map((d, i) => (

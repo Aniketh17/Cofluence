@@ -78,7 +78,9 @@ export function Results({
   const pins: MapPin[] =
     r.endReason === "core" && winner
       ? [
-          ...(r.coreGate !== null && r.coreGate !== undefined ? [{ id: r.coreGate, text: "Gate", tone: "capture" as const }] : []),
+          ...(r.coreGate !== null && r.coreGate !== undefined
+            ? [{ id: r.coreGate, text: "Gate", tone: "capture" as const }]
+            : []),
           { id: layout.coreId, text: "CORE", tone: "hold" as const },
         ]
       : [];
@@ -135,11 +137,11 @@ export function Results({
           )}
         </p>
         <p className="muted">
-          {r.turnsPlayed} turns · {r.players} players
+          {r.turnsPlayed} {r.turnsPlayed === 1 ? "turn" : "turns"} · {r.players} players
         </p>
       </motion.section>
 
-      <div className="results-grid">
+      <div className={`results-grid${r.endReason === "core" && winner ? "" : " results-grid--nocore"}`}>
         {r.endReason === "core" && winner && (
           <section className="panel panel-pad results-core">
             <h2>How the CORE was won</h2>
@@ -149,7 +151,9 @@ export function Results({
               </li>
               <li className="done">
                 <b>Gate</b>{" "}
-                {r.coreGate !== null && r.coreGate !== undefined ? tileName(layout, r.coreGate, seats) : "a usable Gate"}
+                {r.coreGate !== null && r.coreGate !== undefined
+                  ? tileName(layout, r.coreGate, seats)
+                  : "a usable Gate"}
               </li>
               <li className="done">
                 <b>Route</b> {route.size} territories from Home Base to the Gate, unbroken
@@ -174,7 +178,9 @@ export function Results({
             highlight={route.size ? { ids: route, tone: "conquer" } : null}
             pins={pins}
           />
-          {route.size > 0 && <p className="muted tiny">Highlighted: the winner's route from Home Base to the Gate.</p>}
+          {route.size > 0 && (
+            <p className="muted tiny">Highlighted: the winner's route from Home Base to the Gate.</p>
+          )}
         </section>
 
         <section className="panel panel-pad results-rank">
@@ -198,13 +204,24 @@ export function Results({
                   </strong>
                   <span className="rank-break">
                     {COLORS[p.color].name} · {p.territories} territories · {p.troops} troops
-                    {p.pincerWins > 0 && <> · {p.pincerWins} Pincer{p.pincerWins === 1 ? "" : "s"} supported</>}
-                    {p.betrayals > 0 && <> · {p.betrayals} betrayal{p.betrayals === 1 ? "" : "s"}</>}
+                    {p.pincerWins > 0 && (
+                      <>
+                        {" "}
+                        · {p.pincerWins} Pincer{p.pincerWins === 1 ? "" : "s"} supported
+                      </>
+                    )}
+                    {p.betrayals > 0 && (
+                      <>
+                        {" "}
+                        · {p.betrayals} betrayal{p.betrayals === 1 ? "" : "s"}
+                      </>
+                    )}
                     {p.departed && <span className="muted"> · left</span>}
                     {p.mission && (
                       <span className={`res-mission${p.missionDone ? " is-done" : ""}`}>
                         <br />
-                        Mission: {MISSIONS[p.mission].name} {p.missionDone ? "✓ completed" : "(not completed)"}
+                        Mission: {MISSIONS[p.mission].name}{" "}
+                        {p.missionDone ? "✓ completed" : "(not completed)"}
                       </span>
                     )}
                   </span>

@@ -247,8 +247,7 @@ function Step({
               : "Home",
         tone: "inspect",
       });
-  if (proposed && stage !== "done")
-    pins.push({ id: lesson.joint!.target, text: "Pincer", tone: "attack" });
+  if (proposed && stage !== "done") pins.push({ id: lesson.joint!.target, text: "Pincer", tone: "attack" });
 
   const hold = game?.core.holder != null ? { seat: game.core.holder, hold: game.core.hold } : null;
 
@@ -301,8 +300,8 @@ function Step({
                   <div className="pact-offer">
                     <p className="small">
                       <Handshake size={14} /> A Pincer: you and Ally, Rival's two neighbours in the seating
-                      ring, both ATTACK one of Rival's territories from your own land and your forces
-                      combine. You lead, so the territory will be yours.
+                      ring, both ATTACK one of Rival's territories from your own land and your forces combine.
+                      You lead, so the territory will be yours.
                     </p>
                     <button
                       type="button"

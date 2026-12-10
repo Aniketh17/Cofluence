@@ -60,7 +60,12 @@ function Block({
   const dy = -d * 0.55;
   return (
     <g>
-      <path d={`M${r} ${y} L${r + dx} ${y + dy} V${t + dy} L${r} ${t} Z`} fill={side} stroke={STONE_LINE} strokeWidth={0.5} />
+      <path
+        d={`M${r} ${y} L${r + dx} ${y + dy} V${t + dy} L${r} ${t} Z`}
+        fill={side}
+        stroke={STONE_LINE}
+        strokeWidth={0.5}
+      />
       <rect x={l} y={t} width={w} height={h} fill={wall} stroke={STONE_LINE} strokeWidth={0.5} />
       {roof ? (
         <>
@@ -76,7 +81,12 @@ function Block({
           />
         </>
       ) : (
-        <path d={`M${l} ${t} L${r} ${t} L${r + dx} ${t + dy} L${l + dx} ${t + dy} Z`} fill="#f6f2e6" stroke={STONE_LINE} strokeWidth={0.5} />
+        <path
+          d={`M${l} ${t} L${r} ${t} L${r + dx} ${t + dy} L${l + dx} ${t + dy} Z`}
+          fill="#f6f2e6"
+          stroke={STONE_LINE}
+          strokeWidth={0.5}
+        />
       )}
     </g>
   );
@@ -113,7 +123,16 @@ function Prop({ type }: { type: FacilityType }) {
           <path d="M-14 6 H14 L19 3 H-9 Z" fill={STONE_SIDE} />
           <rect x={-14} y={2} width={28} height={4} fill={STONE} stroke={STONE_LINE} strokeWidth={0.5} />
           {cols.map((c) => (
-            <rect key={c} x={c - 1.2} y={-12} width={2.4} height={14} fill="#f7f4ea" stroke={STONE_LINE} strokeWidth={0.4} />
+            <rect
+              key={c}
+              x={c - 1.2}
+              y={-12}
+              width={2.4}
+              height={14}
+              fill="#f7f4ea"
+              stroke={STONE_LINE}
+              strokeWidth={0.4}
+            />
           ))}
           <rect x={-12} y={-15} width={24} height={3} fill={STONE} stroke={STONE_LINE} strokeWidth={0.5} />
           <path d="M-13 -15 L0 -23 L13 -15 Z" fill="#f3efe2" stroke={GOLD} strokeWidth={0.9} />
@@ -181,7 +200,16 @@ function Prop({ type }: { type: FacilityType }) {
             <g key={x}>
               <Block x={x} y={6} w={7} h={15} d={4} />
               {[-2.5, 0.5].map((c) => (
-                <rect key={c} x={x + c} y={-12} width={2} height={2.5} fill={STONE} stroke={STONE_LINE} strokeWidth={0.4} />
+                <rect
+                  key={c}
+                  x={x + c}
+                  y={-12}
+                  width={2}
+                  height={2.5}
+                  fill={STONE}
+                  stroke={STONE_LINE}
+                  strokeWidth={0.4}
+                />
               ))}
             </g>
           ))}
@@ -225,12 +253,32 @@ export const Facility = memo(function Facility({ type }: { type: FacilityType })
 // --- terrain details ---------------------------------------------------------------------------
 
 function Tree({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
+  // a round-crowned Mediterranean tree (holm oak / olive), lit from the upper left
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <ellipse cx={0} cy={0} rx={4.2} ry={1.8} fill="rgba(20,70,40,.22)" />
-      <path d="M0 -13 L5.2 -2.4 L-5.2 -2.4 Z" fill="#2f7d3c" />
-      <path d="M0 -15.5 L4 -7 L-4 -7 Z" fill="#4a9e48" />
-      <rect x={-0.8} y={-2.6} width={1.6} height={2.6} fill="#8a5a36" />
+      <ellipse cx={1} cy={0} rx={5} ry={1.9} fill="rgba(20,60,30,.28)" />
+      <path d="M-0.6 0 L-0.4 -5 M0.4 -4 L2 -6" stroke="#7a5230" strokeWidth={1.3} strokeLinecap="round" />
+      <circle cx={0} cy={-8} r={5.2} fill="#3f8a3e" />
+      <circle cx={-2.6} cy={-9.5} r={3.4} fill="#5aa64c" />
+      <circle cx={2.2} cy={-10.6} r={3} fill="#4b9a45" />
+      <circle cx={-2.8} cy={-10.6} r={1.5} fill="#8ccc6a" opacity={0.8} />
+    </g>
+  );
+}
+
+/** The Italian cypress: a tall dark flame, the signature tree of a Roman landscape. */
+function Cypress({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <ellipse cx={1.5} cy={0} rx={3.2} ry={1.3} fill="rgba(20,60,30,.3)" />
+      <path d="M0 -21 C3.6 -14 3.8 -5 2 -0.5 L-2 -0.5 C-3.8 -5 -3.6 -14 0 -21 Z" fill="#245c33" />
+      <path d="M0 -21 C-3.6 -14 -3.8 -5 -2 -0.5 L-0.2 -0.5 C-1 -7 -1.2 -14 0 -21 Z" fill="#3a7d45" />
+      <path
+        d="M-1.2 -15 Q0 -16 1 -14 M-1.6 -9 Q0 -10.4 1.6 -8.6"
+        stroke="#1a4826"
+        strokeWidth={0.6}
+        fill="none"
+      />
     </g>
   );
 }
@@ -238,8 +286,71 @@ function Tree({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
 function Rock({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <path d="M-6 0 L-4 -5 L1 -7 L6 -3 L5 0 Z" fill="#b9c2d4" />
-      <path d="M1 -7 L6 -3 L5 0 L1 -1 Z" fill="#9aa4bb" />
+      <ellipse cx={0.5} cy={0} rx={6.5} ry={1.8} fill="rgba(40,40,30,.2)" />
+      <path d="M-6 0 L-4.5 -5 L0.5 -7.2 L6 -3.2 L5 0 Z" fill="#d6cfbf" />
+      <path d="M0.5 -7.2 L6 -3.2 L5 0 L1 -1 Z" fill="#a9a08b" />
+      <path d="M-4.5 -5 L0.5 -7.2 L1 -1 L-6 0 Z" fill="#ece6d8" opacity={0.7} />
+    </g>
+  );
+}
+
+/** Rows of vines on stakes, in the oblique view. */
+function Vineyard({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <path d="M-11 -6 L9 -9 L13 2 L-7 5 Z" fill="#c9b47a" opacity={0.55} />
+      {[0, 1, 2, 3].map((i) => (
+        <g key={i}>
+          <path
+            d={`M${-9 + i * 1.1} ${-4.6 + i * 2.6} L${9.6 + i * 1.1} ${-7.4 + i * 2.6}`}
+            stroke="#4f7d2c"
+            strokeWidth={2.2}
+            strokeLinecap="round"
+            strokeDasharray="1.6 1.1"
+          />
+          <circle cx={-2 + i * 2.6} cy={-5.4 + i * 2.6} r={0.9} fill="#6d2f6b" />
+        </g>
+      ))}
+    </g>
+  );
+}
+
+/** A ruined colonnade: column stumps, a standing pair with a lintel, a fallen drum. */
+function Ruin({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
+  const col = (cx: number, h: number) => (
+    <g>
+      <rect x={cx - 1.6} y={-h} width={3.2} height={h} fill="#f1ece0" stroke="#b9ae93" strokeWidth={0.5} />
+      <path d={`M${cx - 0.4} ${-h} V0`} stroke="#d7ceb8" strokeWidth={0.6} />
+    </g>
+  );
+  return (
+    <g transform={`translate(${x} ${y}) scale(${s})`}>
+      <ellipse cx={0} cy={0.5} rx={10} ry={2.2} fill="rgba(60,50,30,.2)" />
+      <rect x={-10} y={-1.4} width={20} height={2} fill="#ddd4be" />
+      {col(-7, 11)}
+      {col(-2.5, 11)}
+      <rect x={-9.2} y={-13} width={9} height={2.2} fill="#f6f2e8" stroke="#b9ae93" strokeWidth={0.5} />
+      {col(2.5, 5)}
+      {col(7, 3)}
+      <ellipse cx={5} cy={1.6} rx={3} ry={1.4} fill="#e8e1cf" stroke="#b9ae93" strokeWidth={0.4} />
+    </g>
+  );
+}
+
+/** Grass tufts: a few short strokes. */
+function Tufts({ seed }: { seed: number }) {
+  return (
+    <g stroke="#5e9e45" strokeWidth={0.9} strokeLinecap="round" opacity={0.75}>
+      {[0, 1, 2, 3, 4, 5].map((i) => {
+        const x = (noise(seed * 13 + i) - 0.5) * HEX * 1.3;
+        const y = (noise(seed * 17 + i) - 0.5) * HEX * 1.1 * SQUASH;
+        return (
+          <path
+            key={i}
+            d={`M${x - 1.6} ${y} L${x - 0.6} ${y - 2.6} M${x} ${y} L${x} ${y - 3.2} M${x + 1.6} ${y} L${x + 0.6} ${y - 2.6}`}
+          />
+        );
+      })}
     </g>
   );
 }
@@ -253,26 +364,90 @@ export const TerrainDetail = memo(function TerrainDetail({
   seed: number;
 }) {
   const spots: [number, number][] = [
-    [-0.55, -0.3],
-    [0.55, -0.25],
-    [-0.6, 0.25],
-    [0.5, 0.35],
-    [-0.1, 0.55],
+    [-0.58, -0.32],
+    [0.58, -0.26],
+    [-0.64, 0.26],
+    [0.54, 0.36],
+    [-0.12, 0.6],
   ].map(([x, y]) => [x! * HEX * 0.82, y! * HEX * 0.82 * SQUASH]);
-  const pick = spots.filter((_, i) => noise(seed * 7 + i) > (terrain === "grove" ? 0.15 : 0.6));
+  const pick = spots.filter((_, i) => noise(seed * 7 + i) > (terrain === "grove" ? 0.15 : 0.55));
+  const road = seed % 3 === 0;
+  const edge = seed % 6;
+  // a dirt road from one edge towards the centre
+  const ang = (Math.PI / 3) * edge + Math.PI / 6;
+  const rx = Math.cos(ang) * HEX * 0.86;
+  const ry = Math.sin(ang) * HEX * 0.86 * SQUASH;
   return (
     <g>
+      <Tufts seed={seed} />
+      {road && (
+        <g>
+          <path
+            d={`M${rx} ${ry} Q${rx * 0.4} ${ry * 0.2 + 3} 0 4`}
+            stroke="#c8ad78"
+            strokeWidth={4.2}
+            fill="none"
+            strokeLinecap="round"
+          />
+          <path
+            d={`M${rx} ${ry} Q${rx * 0.4} ${ry * 0.2 + 3} 0 4`}
+            stroke="#e3cf9f"
+            strokeWidth={1.6}
+            fill="none"
+            strokeLinecap="round"
+            strokeDasharray="2 2.4"
+          />
+        </g>
+      )}
       {terrain === "grove" &&
-        pick.map(([x, y], i) => <Tree key={i} x={x} y={y + 4} s={0.9 + noise(seed + i) * 0.3} />)}
-      {terrain === "highland" &&
-        pick.map(([x, y], i) => <Rock key={i} x={x} y={y + 3} s={0.8 + noise(seed + i) * 0.4} />)}
-      {terrain === "meadow" && pick.slice(0, 2).map(([x, y], i) => <Tree key={i} x={x} y={y + 4} s={0.75} />)}
-      {terrain === "shore" &&
-        pick
-          .slice(0, 3)
-          .map(([x, y], i) => (
+        pick.map(([x, y], i) =>
+          i % 2 === 0 ? (
+            <Cypress key={i} x={x} y={y + 4} s={0.85 + noise(seed + i) * 0.3} />
+          ) : (
+            <Tree key={i} x={x} y={y + 4} s={0.85 + noise(seed + i) * 0.3} />
+          ),
+        )}
+      {terrain === "highland" && (
+        <>
+          {pick.map(([x, y], i) => (
+            <Rock key={i} x={x} y={y + 3} s={0.8 + noise(seed + i) * 0.4} />
+          ))}
+          {seed % 4 === 1 && <Ruin x={spots[3]![0] - 2} y={spots[3]![1] + 3} s={0.75} />}
+          {seed % 2 === 0 && <Cypress x={spots[0]![0]} y={spots[0]![1] + 4} s={0.8} />}
+        </>
+      )}
+      {terrain === "meadow" && (
+        <>
+          {pick
+            .slice(0, 2)
+            .map(([x, y], i) =>
+              i === 0 && seed % 2 ? (
+                <Cypress key={i} x={x} y={y + 4} s={0.8} />
+              ) : (
+                <Tree key={i} x={x} y={y + 4} s={0.75} />
+              ),
+            )}
+          {seed % 4 === 1 && <Vineyard x={spots[2]![0] + 2} y={spots[2]![1] + 2} s={0.7} />}
+          {[0, 1, 2].map((i) => (
+            <circle
+              key={`fl${i}`}
+              cx={(noise(seed * 5 + i) - 0.5) * HEX * 1.2}
+              cy={(noise(seed * 11 + i) - 0.5) * HEX * SQUASH}
+              r={0.9}
+              fill={i % 2 ? "#fff3a8" : "#ffffff"}
+            />
+          ))}
+        </>
+      )}
+      {terrain === "shore" && (
+        <>
+          {seed % 2 === 0 && <Vineyard x={spots[1]![0] - 2} y={spots[1]![1] + 2} s={0.72} />}
+          {pick.slice(0, 3).map(([x, y], i) => (
             <circle key={i} cx={x} cy={y + 2} r={1.6} fill={i % 2 ? "#ffd37a" : "#ffffff"} opacity={0.9} />
           ))}
+          {seed % 3 === 1 && <Cypress x={spots[4]![0]} y={spots[4]![1] + 3} s={0.75} />}
+        </>
+      )}
     </g>
   );
 });
@@ -314,7 +489,14 @@ export function Standard({
     <g className="standard">
       <line x1={x} y1={y} x2={x} y2={top} stroke={GOLD_DARK} strokeWidth={3 * scale} />
       <line x1={x} y1={y} x2={x} y2={top} stroke="#e9c766" strokeWidth={1.4 * scale} />
-      <circle cx={x} cy={top - 3 * scale} r={3.4 * scale} fill={GOLD_LIGHT} stroke={GOLD_DARK} strokeWidth={0.8} />
+      <circle
+        cx={x}
+        cy={top - 3 * scale}
+        r={3.4 * scale}
+        fill={GOLD_LIGHT}
+        stroke={GOLD_DARK}
+        strokeWidth={0.8}
+      />
       <line
         x1={x - w / 2 - 3}
         y1={bar}
@@ -330,9 +512,30 @@ export function Standard({
         stroke={f.deep}
         strokeWidth={1}
       />
+      {/* fabric folds: soft vertical shading and highlights across the hanging cloth */}
+      <path
+        d={`M${x - w / 2} ${bar} H${x + w / 2} V${bar + cloth} L${x + w / 4} ${bar + cloth - 5 * scale} L${x} ${bar + cloth + 2 * scale} L${x - w / 4} ${bar + cloth - 5 * scale} L${x - w / 2} ${bar + cloth} Z`}
+        fill="url(#clothFolds)"
+      />
+      {[-0.32, 0.12, 0.38].map((k, i) => (
+        <path
+          key={i}
+          d={`M${x + k * w} ${bar + 2} q${1.4 * scale} ${cloth * 0.45} ${-0.6 * scale} ${cloth * 0.8}`}
+          stroke={i === 1 ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.18)"}
+          strokeWidth={1.1 * scale}
+          fill="none"
+        />
+      ))}
       <path d={`M${x - w / 2} ${bar + 3} H${x + w / 2}`} stroke="#e7c35a" strokeWidth={1.3 * scale} />
+      <path
+        d={`M${x - w / 2} ${bar + cloth - 1} H${x + w / 2}`}
+        stroke="#e7c35a"
+        strokeWidth={0.9 * scale}
+        opacity={0.8}
+      />
       <g transform={`translate(${x} ${bar + cloth / 2 + 1})`}>
-        <EmblemShape emblem={f.emblem} size={18 * scale} color="#f6e3a1" />
+        <circle r={11 * scale} fill="url(#goldMedal)" stroke="#7a5a14" strokeWidth={0.7} />
+        <EmblemShape emblem={f.emblem} size={14 * scale} color="#6e4f10" />
       </g>
     </g>
   );
@@ -344,7 +547,15 @@ export function Standard({
 export const HomeKeep = memo(function HomeKeep({ f }: { f: ArtFaction }) {
   const tower = (tx: number, ty: number, hgt: number, w: number) => (
     <g>
-      <rect x={tx - w / 2} y={ty - hgt} width={w} height={hgt} fill={MARBLE} stroke={VEIN} strokeWidth={0.8} />
+      <rect
+        x={tx - w / 2}
+        y={ty - hgt}
+        width={w}
+        height={hgt}
+        fill={MARBLE}
+        stroke={VEIN}
+        strokeWidth={0.8}
+      />
       <rect
         x={tx - w / 2 - 1.5}
         y={ty - hgt - 3}
@@ -432,7 +643,12 @@ export const GateArch = memo(function GateArch({
         <g className="gate-banner raise" key={controller.color}>
           <line x1={22} y1={y + 2} x2={22} y2={y - 42} stroke={GOLD_DARK} strokeWidth={2.2} />
           <circle cx={22} cy={y - 43} r={2} fill={GOLD_LIGHT} />
-          <path d={`M22 ${y - 41} h17 v20 l-8.5 -4 l-8.5 4 Z`} fill={controller.color} stroke={controller.deep} strokeWidth={0.8} />
+          <path
+            d={`M22 ${y - 41} h17 v20 l-8.5 -4 l-8.5 4 Z`}
+            fill={controller.color}
+            stroke={controller.deep}
+            strokeWidth={0.8}
+          />
           <g transform={`translate(30.5 ${y - 32})`}>
             <EmblemShape emblem={controller.emblem} size={11} color="#f6e3a1" />
           </g>
@@ -467,7 +683,16 @@ export const CoreSpire = memo(function CoreSpire({ holder }: { holder: ArtFactio
       <ellipse cx={0} cy={4} rx={38} ry={15} fill="#f6f2e8" stroke={GOLD} strokeWidth={1.4} />
       <ellipse cx={0} cy={4} rx={30} ry={11} fill="none" stroke="#e5dcc4" strokeWidth={1} />
       {cols.map((c) => (
-        <rect key={c} x={c - 2.2} y={-30} width={4.4} height={34} fill={MARBLE} stroke="#a8aeb5" strokeWidth={0.5} />
+        <rect
+          key={c}
+          x={c - 2.2}
+          y={-30}
+          width={4.4}
+          height={34}
+          fill={MARBLE}
+          stroke="#a8aeb5"
+          strokeWidth={0.5}
+        />
       ))}
       <rect x={-28} y={-35} width={56} height={5.5} fill="#eef0f2" stroke={GOLD} strokeWidth={1} />
       <path d="M-26 -35 A26 19 0 0 1 26 -35 Z" fill="#f3f4f6" stroke={GOLD} strokeWidth={1.4} />

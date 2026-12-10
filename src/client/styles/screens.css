@@ -147,8 +147,7 @@
   height: 34px;
   border-radius: 11px;
   /* the CORE's crystal in a gold setting */
-  background:
-    linear-gradient(135deg, #b4efff 0 48%, #5fd4ff 50% 100%);
+  background: linear-gradient(135deg, #b4efff 0 48%, #5fd4ff 50% 100%);
   border: 3px solid var(--gold);
   box-shadow:
     0 6px 16px -4px rgba(26, 166, 183, 0.6),
@@ -1059,4 +1058,216 @@
 .res-breakdown .chip.is-neg {
   background: rgba(194, 58, 43, 0.12);
   color: #9f1d12;
+}
+
+/* FINAL LOCK §7: the title is sized to its own column, so it never runs behind the board. */
+.home-copy {
+  container-type: inline-size;
+  min-width: 0;
+}
+.title {
+  font-size: clamp(32px, 12.6cqi, 76px);
+  overflow-wrap: anywhere;
+}
+.code-input--inline {
+  width: 176px;
+}
+/* Phones held sideways: copy and board side by side, nothing hidden. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+    padding: 0 max(16px, env(safe-area-inset-right)) 12px max(16px, env(safe-area-inset-left));
+    gap: 16px;
+  }
+  .home-board {
+    order: 0;
+    max-height: calc(100dvh - 84px);
+  }
+  .home-copy {
+    gap: 10px;
+  }
+  .home-points {
+    display: none;
+  }
+  .tagline {
+    font-size: 14px;
+  }
+  .topbar {
+    padding-top: 8px;
+    padding-bottom: 4px;
+  }
+}
+.code-input--inline::placeholder {
+  letter-spacing: 0.1em;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .home .btn--lg {
+    padding: 10px 18px;
+    font-size: 16px;
+  }
+  .home .title {
+    font-size: clamp(28px, 9cqi, 52px);
+  }
+  .home .eyebrow {
+    font-size: 10px;
+  }
+}
+
+/* ─── Results (FINAL LOCK §3): victor, how the CORE was won, board, players, timeline ─── */
+.results-hero h1 {
+  font-family: var(--font-roman);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.results-faction {
+  margin: 0;
+  font-family: var(--font-roman);
+  font-size: 0.95rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--bronze);
+}
+.results-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-areas:
+    "core board"
+    "players board"
+    "timeline rematch";
+}
+.results-core {
+  grid-area: core;
+}
+.results-board {
+  grid-area: board;
+  align-self: stretch;
+}
+.results-rank {
+  grid-area: players;
+}
+.results-timeline {
+  grid-area: timeline;
+}
+.results-rematch {
+  grid-area: rematch;
+}
+.results-grid h2 {
+  font-family: var(--font-roman);
+  letter-spacing: 0.06em;
+}
+.results-board .hexmap {
+  height: min(560px, 62vh);
+}
+.core-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  counter-reset: step;
+}
+.core-steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 30px 92px 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(242, 214, 122, 0.28), rgba(255, 255, 255, 0.7));
+  border: 1px solid rgba(184, 144, 47, 0.35);
+  font-size: 0.92rem;
+}
+.core-steps li::before {
+  content: counter(step, upper-roman);
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #e6c870, #b38a2a);
+  color: #fffaf0;
+  font: 700 0.7rem var(--font-roman);
+}
+.core-steps b {
+  font-family: var(--font-roman);
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bronze);
+}
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 4px;
+  display: grid;
+  gap: 2px;
+  max-height: 360px;
+  overflow-y: auto;
+  border-left: 2px solid rgba(184, 144, 47, 0.4);
+}
+.timeline li {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: 0.88rem;
+  color: var(--ink-700);
+}
+.tl-turn {
+  font: 700 0.78rem var(--font-roman);
+  color: var(--bronze);
+  text-align: right;
+}
+.timeline .tl-event {
+  color: var(--ink-500);
+  font-size: 0.82rem;
+}
+.timeline .tl-core-capture,
+.timeline .tl-core-hold {
+  font-weight: 700;
+  color: var(--ink-900);
+  background: rgba(242, 214, 122, 0.25);
+  border-radius: 8px;
+}
+.timeline .tl-core-reset,
+.timeline .tl-betrayal {
+  color: #b4232b;
+}
+@media (max-width: 900px) {
+  .results-grid {
+    grid-template-columns: 1fr;
+    grid-template-areas: "core" "board" "players" "timeline" "rematch";
+  }
+}
+.results-grid--nocore {
+  grid-template-areas:
+    "players board"
+    "timeline board"
+    "rematch board";
+}
+@media (max-width: 900px) {
+  .results-grid--nocore {
+    grid-template-areas: "board" "players" "timeline" "rematch";
+  }
+}
+@media (max-height: 560px) {
+  .results-hero {
+    padding: 4px 0 10px;
+    gap: 4px;
+  }
+  .results-hero .winner-avatars {
+    margin: 12px 0 0;
+    transform: scale(0.55);
+    height: 64px;
+    align-items: center;
+  }
+  .results-hero h1 {
+    font-size: 30px;
+  }
+  .core-why {
+    font-size: 13px;
+  }
+  .results-board .hexmap {
+    height: calc(100dvh - 40px);
+  }
 }

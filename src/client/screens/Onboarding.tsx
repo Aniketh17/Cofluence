@@ -276,7 +276,8 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             keep the first). Only you can see it until the results.
           </li>
           <li>
-            Completing it once gives <b>+3 troops</b> on your Home Base (up to 8). Missions are optional challenges and never decide the winner.
+            Completing it once gives <b>+3 troops</b> on your Home Base (up to 8). Missions are optional
+            challenges and never decide the winner.
           </li>
         </ul>
         <dl className="rules-events">
@@ -304,13 +305,13 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             losing and retaking it, and your troops can't cross its bridge.
           </li>
           <li>
-            A Gate is <b>usable</b> by you when you hold it, it isn't your region's, and your territory joins it
-            to your Home Base without a break. A CORE attack must start from a usable Gate.
+            A Gate is <b>usable</b> by you when you hold it, it isn't your region's, and your territory joins
+            it to your Home Base without a break. A CORE attack must start from a usable Gate.
           </li>
           <li>
-            The ribbon under each Gate shows what it means for you: <b>OPEN</b> (usable now),{" "}
-            <b>CUT OFF</b> (yours, but the route is broken), <b>CLOSED</b> (your own region's) or{" "}
-            <b>IN REACH</b> (next to your connected land).
+            The ribbon under each Gate shows what it means for you: <b>OPEN</b> (usable now), <b>CUT OFF</b>{" "}
+            (yours, but the route is broken), <b>CLOSED</b> (your own region's) or <b>IN REACH</b> (next to
+            your connected land).
           </li>
         </ul>
       </section>
@@ -322,17 +323,18 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             against one of that rival's territories (never a Home Base, the CORE or neutral land), and each
             needs their own territory next to it with troops. You agree who leads when it is accepted. Both
             place an ATTACK on it from their own land, using one order each, and the forces combine into one
-            side. On a capture the lead takes the territory and the supporter gains +1 troop on their Home Base (up to 8); both count it
-            for missions. If either half is missing, the other fights alone with no reward. One Pincer per
-            player per turn, never the same pair two turns in a row, and none in 2-player matches.
+            side. On a capture the lead takes the territory and the supporter gains +1 troop on their Home
+            Base (up to 8); both count it for missions. If either half is missing, the other fights alone with
+            no reward. One Pincer per player per turn, never the same pair two turns in a row, and none in
+            2-player matches.
           </li>
           <li>
             <b>Truce:</b> no attacks between the two of you for this turn and the next. It isn't enforced:
             attacking your Truce partner is a public <b>Betrayal</b>, shown as a marker for 3 turns.
           </li>
           <li>
-            At most one accepted Pincer and one Truce per player per turn; a Truce partner can't use your Gates or troops. A PACT never adds orders or
-            moves troops.
+            At most one accepted Pincer and one Truce per player per turn; a Truce partner can't use your
+            Gates or troops. A PACT never adds orders or moves troops.
           </li>
         </ul>
       </section>
@@ -361,14 +363,14 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
         <h3>Winning</h3>
         <ul>
           <li>
-            <b>CORE victory:</b> qualify (9 territories, Gates included, and a captured Gate that isn't your own
-            region's, joined to your Home Base by your territory), attack the CORE from that Gate across its
-            bridge (it opens on turn 5), then keep the CORE and your qualification for 3 turn ends in a row.
-            Hold 3/3 wins at once. If any condition breaks, Hold goes back to 0.
+            <b>CORE victory:</b> qualify (9 territories, Gates included, and a captured Gate that isn't your
+            own region's, joined to your Home Base by your territory), attack the CORE from that Gate across
+            its bridge (it opens on turn 5), then keep the CORE and your qualification for 3 turn ends in a
+            row. Hold 3/3 wins at once. If any condition breaks, Hold goes back to 0.
           </li>
           <li>
-            <b>No turn limit.</b> The match goes on until someone wins at the CORE. Territory and troop
-            counts are shown for information only and never decide a winner.
+            <b>No turn limit.</b> The match goes on until someone wins at the CORE. Territory and troop counts
+            are shown for information only and never decide a winner.
           </li>
           <li>Home Bases can never be attacked, so nobody is eliminated by play.</li>
           <li>

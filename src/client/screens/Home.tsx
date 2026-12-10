@@ -143,7 +143,7 @@ export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => v
               <Users size={18} /> Private rooms: share a code or link
             </li>
             <li>
-              <Zap size={18} /> 12 to 20 turn matches, about 8 to 14 minutes
+              <Zap size={18} /> 30-second turns, no turn limit: take and hold the CORE to win
             </li>
             <li>
               <ShieldCheck size={18} /> No accounts, nothing stored

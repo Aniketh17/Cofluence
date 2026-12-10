@@ -64,3 +64,44 @@
 .tut .ob-nav {
   margin-top: 14px;
 }
+
+/* Phones held sideways: board and lesson side by side, each scrolling on its own. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .tut {
+    gap: 6px;
+    padding: 6px max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
+    height: 100dvh;
+    min-height: 0;
+  }
+  .tut .play-top {
+    padding: 3px 8px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .tut .play-top .brand {
+    font-size: 0;
+    gap: 0;
+  }
+  .tut-progress i {
+    width: 12px;
+  }
+  .tut .play-body.tut-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 40vw);
+    gap: 8px;
+  }
+  .tut .play-map {
+    height: 100%;
+    min-height: 0;
+  }
+  .tut .play-side {
+    max-height: 100%;
+    overflow-y: auto;
+    font-size: 0.88rem;
+  }
+  .tut-card h2 {
+    font-size: 1.05rem;
+  }
+}
