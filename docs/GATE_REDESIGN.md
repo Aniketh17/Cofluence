@@ -1,6 +1,6 @@
 # CONFLUENCE: Contested Gates, Pincer PACTs and CORE Conquest
 
-**Status: proposal awaiting the product owner's approval.** Nothing here changes the game people play. The production engine (`src/domain/`), the server and the live site are unchanged. Everything below is backed by a working prototype in `src/proto/gates/`, its tests (`tests/gate-proto.test.ts`) and a playable Gate Lab at `/gates` (dev server only).
+**Status: adopted (H-32).** These are the production rules, in `src/domain/conquest/`, with the recommended answers to G-2 to G-12. The Final Gameplay and Experience Lock changed two rewards described below: a Pincer's supporter now gains **+1 troop on their Home Base** (up to 8) instead of Influence, and a Truce betrayal costs only the Betrayal marker. Influence no longer exists (SPEC §14). The prototype in `src/proto/gates/` and the dev-only Gate Lab (`/gates`) remain as reference.
 
 Starting point: branch `redesign/hex-conquest` at `b4d647b`, with a clean working tree (no uncommitted changes before this work).
 
@@ -115,8 +115,8 @@ The proposal is refused unless both players have a legal adjacent source: a terr
   - their troops are added together;
   - each event modifier (War Drums, Exhaustion, Blitz, Mud Season, …) applies once to the combined side, not once per partner;
   - if the side wins, the lead takes the territory with the surviving troops;
-  - the supporter gains +2 Influence.
-- **Validation is atomic.** If either order is missing, invalid, or refused when the turn resolves, there is no Pincer. The remaining order resolves as a normal lone attack, with no combined strength and no Influence (decision G-6). No combined attack is ever made from one side alone.
+  - the supporter gains +1 troop on their Home Base, up to 8 (Final Lock; originally +2 Influence).
+- **Validation is atomic.** If either order is missing, invalid, or refused when the turn resolves, there is no Pincer. The remaining order resolves as a normal lone attack, with no combined strength and no supporter reward (decision G-6). No combined attack is ever made from one side alone.
 
 | Situation                                                 | Outcome                                                                 |
 | --------------------------------------------------------- | ----------------------------------------------------------------------- |
@@ -140,7 +140,7 @@ Unchanged:
 
 - 2 turns;
 - not enforced by the engine;
-- betrayal costs −2 Influence and shows a betrayal marker for 3 turns.
+- betrayal shows a Betrayal marker for 3 turns (Final Lock: the −2 Influence penalty is gone).
 
 A Truce grants no Gate rights: an ally's Gate is not usable by you, and an ally may still capture your Gate after the Truce. Players may negotiate with third parties during a Truce. No new PACT types are added.
 

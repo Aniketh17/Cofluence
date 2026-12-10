@@ -2,6 +2,8 @@
 
 **This is the single canonical specification.** Where it conflicts with GDD v2.2, the old nine-node rules, or `docs/archive/`, this document wins.
 
+**Final Gameplay and Experience Lock (2026-12-10, H-31 to H-38).** There is no turn limit and no Influence: a match ends only by a CORE victory, a forfeit, a unanimous draw, or everyone leaving (§14). The CORE is entered through a captured Gate (Contested Gates, §9), the Joint Strike is now the Pincer (§10), and events run in cycles (§12).
+
 - **Tagline:** Trust is temporary. Territory is power.
 - **Promise:** Build your territory. Defend your empire. Conquer the CORE.
 - **Status labels:**
@@ -138,7 +140,7 @@ No player ever sees another player's orders before they are revealed. Click orde
 - **ATTACK:**
   - Target: an enemy territory next to one you own that has troops to spare.
   - **Home Bases can never be attacked.**
-  - The CORE can be attacked only by a qualified player, and only from a Gate they own (§9).
+  - The CORE can be attacked only by a qualified player, and only from their eligible Gate (§9).
 - **FORTIFY:**
   - Target: one of your territories. Gives +2 defence this turn.
   - Never stacks.
@@ -154,7 +156,7 @@ Combat is deterministic: there are no dice. Each attacked territory is resolved 
 
 1. **Sides:**
    - Each attacking player is one side, with the total troops they sent.
-   - Joint Strike partners count as one side (§10).
+   - Pincer partners count as one side (§10).
    - Independent rival attacks never combine.
 2. **Defence** = troops + 2 if fortified.
 3. **Capture:** if exactly one attacking side is **strictly larger than every other side, including the defence**, it captures the territory:
@@ -179,18 +181,18 @@ Combat is deterministic: there are no dice. Each attacked territory is resolved 
 | 7   | Rivals: A sends 4, B sends 4, against 2                           | Tie at the top                             | Holds. A and B lose everything. Defender loses 4, floored to 1.  |
 | 8   | Rivals: A sends 6, B sends 2, against 3 fortified (5)             | A is the strict maximum; next largest is 5 | A captures with 6 − 5 = 1                                        |
 | 9   | Simultaneous: A attacks X from P with 5, while B attacks P with 3 | Departures happen first, so P keeps 1      | X is resolved on its own. P: 3 > 1, so B captures P with 2.      |
-| 10  | Joint Strike: A 3 + D 3 = 6, against 3 fortified (5)              | 6 > 5                                      | Captured with 1. The proposer takes the territory.               |
+| 10  | Pincer: A 3 + D 3 = 6, against 3 fortified (5)                    | 6 > 5                                      | Captured with 1. The lead takes the territory.                   |
 
 ### 7.1 CORE attack threshold — derivation
 
 - An unheld CORE has a guardian of **6**.
 - Capturing it needs a side **strictly larger than 6**, so **at least 7** attacking troops.
-- The CORE touches only Gates, so an attack must come from a Gate the attacker owns. A source always keeps 1 troop, so the Gate must hold **8** troops to send 7.
+- The CORE touches only Gates, so an attack must come from an eligible Gate the attacker owns (§9). A source always keeps 1 troop, so the Gate must hold **8** troops to send 7.
 - 8 is also the maximum on any territory, so a lone Gate at full stack wins by exactly 1: **7 vs 6, captured with 1 survivor**.
 - The guardian is never fortified.
 - The CORE opens to attack on turn 5 (H-20); a Gate can be stacked before then.
 - Gates grow only to 3 on their own, so the stack must be built with REINFORCE. That build-up is visible to everyone. Reinforcements arrive before battles, so a Gate at 4 plus a REINFORCE of 4 (the same turn) can then send 7.
-- A player who owns two Gates (one captured) can combine 4 + 3 = 7 from both.
+- A player who holds two eligible Gates (both captured from rivals) can combine 4 + 3 = 7 from both.
 
 ## 8. Resolution order — LOCKED principle, IMPL steps
 
@@ -209,54 +211,53 @@ IMPL: the turn's event (§12) is part of the start-of-turn board, so validation 
 ## 9. The CORE campaign — LOCKED
 
 - **Qualify** (checked against the start-of-turn board). The player needs both:
-  - At least **9 territories**. The CORE itself does not count.
-  - An unbroken chain of their own territories from their Home Base to a Gate. This can be their own Gate or one they captured.
+  - At least **9 territories**. Gates count; the CORE does not.
+  - An **eligible Gate** (Contested Gates, H-32): a Gate they own that is **not the Gate of their own region**, joined to their Home Base by an unbroken route of their own territories. The route may not pass through the CORE or another Home Base. Your own region's Gate is for defence: recapturing it never makes it usable to you. On the 2-player board the two **Free Gates** belong to no region and either player may use them.
 - **Assault:**
-  - Only a qualified player may attack the CORE, and only from a Gate they own.
+  - Only a qualified player may attack the CORE, and only **from that eligible Gate**, across its bridge. An attack from any other tile, including the player's own region's Gate, is refused.
   - **The CORE cannot be attacked before turn 5 (H-20).** Before then players may expand, reinforce, stack their Gates and prepare. The earliest possible capture is therefore turn 5, and the earliest possible CORE victory is turn 8 (Hold 1, 2, 3 at the ends of turns 6, 7, 8).
   - The guardian has 6 troops and resets to 6 at the end of every turn while the CORE is unheld (§7.1).
 - **Hold:**
   - At the end of each turn after the capture, Hold goes up by 1 if the holder:
     - still holds the CORE,
     - still has at least 9 territories, and
-    - still has a Home Base → Gate → CORE chain.
+    - still has an unbroken route from their Home Base to an eligible Gate.
   - If any condition fails, Hold resets to 0. The holder keeps the CORE if they still own it.
-  - **Hold 3/3 wins immediately.**
+  - **Hold 3/3 wins** at that turn end; the match ends after that turn's report. A CORE taken on turn 30 wins on turn 33: there is no deadline.
   - No event pauses, freezes or changes the Hold counter (H-21).
   - The CORE grows up to 3 and can be reinforced and fortified.
 - **Interruption:**
-  - Qualified rivals can storm the CORE across their own bridges.
+  - Qualified rivals can storm the CORE across the bridge of their own eligible Gate.
   - Any rival can break the holder's chain, including by taking the holder's Gate.
 - **Public tracker:**
-  - Every player's territories against the 9 required, and whether their route is connected.
+  - Every player's territories against the 9 required, whether they hold an eligible Gate, and whether its route is connected.
   - The CORE holder's ring, 0/3 to 3/3.
 
 ## 10. PACTs — LOCKED baseline
 
-- **Joint Strike:**
-  - Proposed during planning to one player, against one enemy territory. Never the CORE.
-  - If accepted, both partners must place their own ATTACK on the target, and their forces combine into one side.
-  - On a capture:
-    - The **proposer** takes the territory.
-    - The partner gains +2 Influence.
-    - Both get credit towards PACT missions.
-  - If the partner doesn't attack, nothing combines. The failure is shown publicly at the reveal, with no other penalty.
-  - The same pair cannot make a Joint Strike two turns in a row.
+- **Pincer** (replaces the Joint Strike; GATE_REDESIGN.md §A7, H-32):
+  - Only the target owner's **two neighbours in the seating ring** can form a Pincer against it (departed seats are skipped; 3+ players). The target is ordinary land or a Gate. Never the CORE, a Home Base or neutral land.
+  - Proposed during planning, naming the partner, the target and the **lead**. Both partners need an own territory next to the target that can attack it.
+  - If accepted, both partners place their own ATTACK on the target; their troops fight as **one side**, and each event modifier applies once to that side.
+  - On a capture the **lead** takes the territory and the **supporter gains +1 troop on their Home Base**, up to 8 (H-34). Both get credit towards the Diplomat mission.
+  - Validation is atomic: if either order is missing or refused, there is no Pincer and the other order resolves as a normal lone attack.
+  - The same pair cannot form a Pincer two turns in a row.
 - **Truce:**
   - No aggression between the two players for 2 turns. Not enforced by the server.
-  - Attacking a truce partner is a public **Betrayal**: −2 Influence and a visible marker for 3 turns.
+  - Attacking a truce partner is a public **Betrayal**: a visible Betrayal marker for 3 turns. There is no other penalty (H-35).
+  - A Truce grants no Gate rights.
 - **Limits:**
-  - At most one accepted Joint Strike and one Truce per player per turn.
+  - At most one accepted Pincer and one Truce per player per turn.
   - A PACT never adds orders and never moves troops by itself.
-- IMPL (I-25, I-27): proposals and accepted Joint Strikes are private to the two players until the reveal; an accepted Truce is public and covers the turn it is accepted and the next; the proposer must be able to attack the Joint Strike target.
+- IMPL (I-25, I-27): proposals and accepted Pincers are private to the two players until the reveal; an accepted Truce is public and covers the turn it is accepted and the next; both partners must be able to attack the Pincer target.
 
 ## 11. Secret missions — LOCKED (H-28, H-29; approved 2026-12-10)
 
 - Each player is dealt 2 missions from different categories and chooses 1, privately. One mission per player.
 - The chosen mission can be reopened at any time during play.
 - It stays hidden from opponents until the results screen.
-- IMPL (I-23, I-24, I-26, H-29): the choice is made during turn 1 (whoever has not chosen keeps the first card), and progress counts from turn 1; there is no pre-match briefing phase. A rival's mission Influence is hidden until the results. How each mission is counted is in I-26 and I-37 to I-39.
-- **Reward** (once, at the end of the turn it is completed): **+3 Influence and +3 troops on the player's Home Base**. IMPL: capped at the 8-troop maximum, and any excess is lost.
+- IMPL (I-23, I-24, I-26, H-29): the choice is made during turn 1 (whoever has not chosen keeps the first card), and progress counts from turn 1; there is no pre-match briefing phase. Rivals see the troops arrive on the Home Base, but not why, until the results. How each mission is counted is in I-26 and I-37 to I-39.
+- **Reward** (once, at the end of the turn it is completed): **+3 troops on the player's Home Base**, capped at the 8-troop maximum; any excess is lost (H-34). Missions never decide the winner.
 - Missions are secondary objectives. Their balance is judged in real multiplayer playtests, and a mission is changed only if it proves impossible, exploitable or genuinely unbalanced (H-30).
 
 | Mission    | Category   | Completed when                                                                                                                                          |
@@ -268,15 +269,15 @@ IMPL: the turn's event (§12) is part of the start-of-turn board, so validation 
 | Bulwark    | Defence    | You repel an attack in which the attacking side sent at least 3 troops                                                                                  |
 | Avenger    | Defence    | You recapture a territory an opponent took from you, or capture a territory from a player who owned more territories than you at the start of that turn |
 | Vanguard   | CORE       | You are qualified for a CORE assault (9 territories and the Home → Gate chain) at the end of any turn                                                   |
-| Diplomat   | PACT       | You complete a successful Joint Strike, as proposer or partner                                                                                          |
+| Diplomat   | PACT       | You complete a successful Pincer, as lead or supporter                                                                                                  |
 
-Every mission can be completed at every player count; tests prove each one on all five boards. In a 2-player game, Diplomat cannot be completed, because Joint Strikes need a third player as the target, so it is not dealt in 2-player games (I-08). The reasoning, difficulty and known exploits for each condition are in `docs/MISSION_PROPOSAL.md`.
+Every mission can be completed at every player count; tests prove each one on all five boards. In a 2-player game, Diplomat cannot be completed, because a Pincer needs a third player as the target, so it is not dealt in 2-player games (I-08). The reasoning, difficulty and known exploits for each condition are in `docs/MISSION_PROPOSAL.md`.
 
 ## 12. Events — LOCKED (H-16, H-21, H-24; pool approved 2026-12-10)
 
 - One public event per turn from turn 2, shown at the start of planning and lasting that turn only. The next turn's event is revealed with the turn report (§8 step 9).
-- **No event repeats within a match.** The deck is dealt at match start without replacement and never reshuffled: Quick draws 11 events, Standard 15, Extended 19.
-- **Core Tremor and Sealed Bridges are only dealt from turn 5.** Every other event may appear from turn 2.
+- **Events run in cycles of 19** (H-36): each cycle deals all 19 events once, without replacement, in a fresh order. A new cycle never opens with the event that closed the previous one, so no event appears on two turns in a row. The deck is extended one cycle at a time from the match's seed, so it never runs out however long the match lasts.
+- **Core Tremor and Sealed Bridges are only dealt from turn 5.** Every other event may appear from turn 2. Only the current event and, on the turn report, the next one ever leave the server.
 - **No event pauses, freezes or otherwise changes the CORE Hold counter** (H-21). The CORE cannot be attacked before turn 5, whatever the event (H-20).
 - Events never add orders, never move troops on their own, and never compromise Home Base protection.
 - The exact effects, balance notes and reasons are in `docs/EVENT_POOL.md`. IMPL details are I-31 to I-36.
@@ -320,22 +321,21 @@ Every mission can be completed at every player count; tests prove each one on al
 - If exactly one active player remains, they **win by forfeit**. With two or more, the match continues.
 - This is a forfeit rule only. Normal play can never eliminate a player.
 
-## 14. Match length and victory — LOCKED
+## 14. Victory, draws and the end of a match — LOCKED (Final Lock, H-31, H-33)
 
-- The host chooses the length before starting:
-  - **Quick:** 12 turns.
-  - **Standard:** 16 turns.
-  - **Extended:** 20 turns.
-- **Win:** Hold the CORE for 3/3.
-- **Fallback at the turn limit:** the highest Influence wins:
-  - +1 per territory owned.
-  - +5 for holding the CORE.
-  - +3 for a completed mission.
-  - +2 per Joint Strike joined as the partner.
-  - −2 per betrayal.
-- **Tie-breaks:** more territories, then more total troops, then a shared win.
-- **Forfeit:** if only one active player remains, they win (§13.1).
-- IMPL (I-19): until missions and PACTs exist, their Influence terms are 0. Territories exclude the CORE, which is worth its +5 instead.
+- **There is no turn limit** and no match length to choose. Quick, Standard and Extended are removed, and so is Influence.
+- A match ends only in one of four ways:
+  1. **CORE victory:** a player reaches Hold 3/3 (§9). They win alone.
+  2. **Forfeit:** only one active player remains (§13.1). They win alone.
+  3. **Unanimous draw:** every active player accepts a draw proposal. Nobody wins.
+  4. **Abandoned:** every player has left. Nobody wins.
+- **Draw proposals:**
+  - Any active player may propose a draw during planning, from turn 1. Their own vote counts as yes.
+  - Every other active player must accept. One decline ends the vote and the match continues.
+  - A vote nobody finishes expires when the planning phase ends, and the match continues.
+  - After a declined or expired proposal, the proposer may not propose again for 3 turns (`DRAW_COOLDOWN_TURNS`). Other players may.
+  - Only one vote is open at a time. If the proposer leaves, the vote is cancelled; if someone else leaves, the remaining players' votes decide.
+- **Results** show: how the match ended; for a CORE win, the victor, their faction and Gate, how they qualified (territories, Gate, route), the capture turn and the Hold ring; the final board with the winning route; every player's statistics (for information only, never a ranking that decides anything); and a timeline of the match's key moments.
 
 ## 15. Tutorial — LOCKED
 
@@ -354,3 +354,11 @@ Every mission can be completed at every player count; tests prove each one on al
 - **References:**
   - The floating-island reference (in the repository) sets the environment.
   - The hex-board reference will be added by the owner.
+- **Roman theme** (Phase 4): marble panels, Greek-key trim, Roman numerals for turns and order slots, gilded standards, cypresses, vineyards, ruins, aqueduct-style waterfalls, drifting clouds and a living sea. Every animation respects reduced motion.
+
+## 17. Layout — LOCKED (Final Lock, H-37)
+
+- **The map is the screen.** It fills the viewport on every device; the interface floats over it as a HUD: a top bar (turn, timer, event, locks, draw, fullscreen, sound, leave), a command bar (three Roman-numbered slots, the four commands, Lock), and tabbed panels (Report, Event, PACTs, CORE, Mission, Players).
+- **Desktop** (at least 1100 × 560): panels dock beside the map, which fits into the space left.
+- **Phones are landscape-first:** compact bars, panels slide over the map and close with ✕ or Esc; a fullscreen button, which also locks the orientation to landscape on Android. Held upright, a phone shows a "turn your phone sideways" card with a usable portrait fallback (iPhone Safari cannot lock orientation).
+- **Camera:** the map opens on Fit (the whole board), and the player's zoom and pan are remembered for that room in the browser session. The Fit button always returns to the whole board.

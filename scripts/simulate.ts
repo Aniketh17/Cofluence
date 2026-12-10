@@ -409,6 +409,14 @@ ${["none", ...EVENT_IDS]
   ).join(", ") || "none"
 }.
 - Seat shares and policy rates are reported as evidence for the owner; scripted policies are far from human play, and the sample per row is small.
+
+## Limitations
+
+- **Scripted policies, not people.** Only the campaigner aims at the CORE. The others expand, raid or play at random, and nothing coordinates against a leader. Human players negotiate, form Pincers deliberately and react to the CORE tracker. Expect real matches to look different.
+- **No draws or departures.** The policies never propose a draw and never leave, so every match the CORE doesn't decide runs to the test cap. In the real game those matches end by agreement or forfeit.
+- **Stalemate risk.** With no turn limit, 3- and 4-player matches were most often undecided at turn 60 (84% and 74%). A three-way or four-way standoff around the CORE is possible with real players too. The game offers the unanimous draw as the way out. Whether that is enough is a playtest question (DECISIONS, Open).
+- **Small samples.** 120 matches per player count; seat and policy shares can move by several points between runs.
+- **Test-only cap.** The turn-60 cap exists only in this harness (I-46). The game has none.
 `;
 writeFileSync(new URL("../docs/SIMULATION_REPORT.md", import.meta.url), md);
 console.log(

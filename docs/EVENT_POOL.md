@@ -5,7 +5,7 @@
 ## Fixed principles (approved: H-16, H-21, H-24)
 
 - One public event per turn, from turn 2. It is shown at the start of planning and lasts that turn only.
-- No event repeats within a match. The deck is dealt without replacement when the match starts, and is never reshuffled. A Quick match draws 11 events, Standard 15, Extended 19, so the pool needs at least 19.
+- Events run in **cycles of 19** (H-36, Final Lock): each cycle deals every event once, without replacement, in a new order. A cycle never opens with the event that closed the previous one, so no event appears on two turns in a row. Matches have no turn limit, so the deck is extended a cycle at a time from the match seed.
 - Core Tremor and Sealed Bridges are only dealt from turn 5.
 - The CORE cannot be attacked before turn 5 (H-20). Any CORE part of an event has no effect before turn 5.
 - **No event pauses, freezes or changes the CORE Hold counter (H-21).** Hold always follows §9: +1 at each turn end while the holder keeps the CORE, 9 territories and the Home → Gate chain. Losing any of them resets it to 0.
@@ -64,4 +64,4 @@ Mud Season was proposed from turn 3 and Lull from turn 4. Both restrictions are 
 1. **All 19 events approved**, with the revised Mud Season, Exhaustion, Lull and Sealed Bridges.
 2. **Q1 — Bountiful Harvest and recovery:** a player eligible for recovery gets **+6 up to 8** on the Home Base under Harvest. It replaces the normal recovery growth for that turn; it is not added on top of it. Outside Harvest, growth and recovery are unchanged.
 3. **Q2 — Blitz tie survivors:** the attacking side that wins a tie with the defence captures with **1 troop**. A tie between two or more attacking sides stays a standoff. No territory is ever owned with 0 troops.
-4. Scheduling: one public event per turn from turn 2; no repeats; dealt without replacement; Quick 11, Standard 15, Extended 19; Core Tremor and Sealed Bridges only from turn 5.
+4. Scheduling: one public event per turn from turn 2; dealt without replacement in cycles of 19 (superseded scheduling: H-36); Core Tremor and Sealed Bridges only from turn 5.
