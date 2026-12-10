@@ -144,6 +144,14 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-700);
+  position: relative;
+}
+/* Touch: the hit area is at least 44 × 44 even where the icon is drawn smaller. */
+.hud-icon::after,
+.hud-top__right .sound-toggle .icon-btn::after {
+  content: "";
+  position: absolute;
+  inset: min(-2px, calc((100% - 44px) / 2));
 }
 .hud-icon:hover:not(:disabled) {
   background: rgba(201, 162, 62, 0.14);
@@ -457,6 +465,7 @@
   }
   .hud-tab {
     width: 46px;
+    min-height: 44px;
     padding: 6px 2px;
   }
   .hud-tab__label {
