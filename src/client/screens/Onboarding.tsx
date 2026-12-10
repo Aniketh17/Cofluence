@@ -38,7 +38,7 @@ const SLIDES = [
   },
   {
     title: "Three orders, all at once",
-    body: "Each turn everyone has 30 seconds to place up to three orders, in secret, then lock them. When everyone has locked, or time runs out, every order resolves at the same moment.",
+    body: "Each turn everyone has 60 seconds to place up to three orders, in secret, then lock them. When everyone has locked, or time runs out, every order resolves at the same moment.",
     art: "orders",
   },
   {
@@ -283,7 +283,7 @@ const RULE_SECTIONS: { title: string; body: React.ReactNode }[] = [
       <>
         <ol>
           <li>
-            <b>Planning (30s):</b> place up to three orders. Any slot may stay empty. Lock when you're done;
+            <b>Planning (60s):</b> place up to three orders. Any slot may stay empty. Lock when you're done;
             you can unlock and change your mind until the turn resolves.
           </li>
           <li>

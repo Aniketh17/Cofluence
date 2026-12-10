@@ -28,8 +28,8 @@ export type ClientCommand =
   | { t: "start" }
   | { t: "quick"; msg: number; to: PlayerId | null }
   /** Place, replace or clear (order: null) one of the player's three order slots. */
-  | { t: "order"; slot: number; order: Order | null }
-  | { t: "lock"; locked: boolean }
+  | { t: "order"; slot: number; order: Order | null; turn?: number }
+  | { t: "lock"; locked: boolean; turn?: number }
   /** Choose one of the two dealt missions (0 or 1). */
   | { t: "mission"; pick: number }
   /**
@@ -118,12 +118,21 @@ export function parseClientMessage(raw: unknown): ClientEnvelope | null {
       return order !== undefined &&
         Number.isInteger(o.slot) &&
         (o.slot as number) >= 0 &&
-        (o.slot as number) < ORDER_SLOTS
-        ? { ...env, t: "order", slot: o.slot as number, order }
+        (o.slot as number) < ORDER_SLOTS &&
+        (o.turn === undefined || isSmallInt(o.turn, 100_000))
+        ? {
+            ...env,
+            t: "order",
+            slot: o.slot as number,
+            order,
+            ...(o.turn === undefined ? {} : { turn: o.turn as number }),
+          }
         : null;
     }
     case "lock":
-      return isBool(o.locked) ? { ...env, t: "lock", locked: o.locked } : null;
+      return isBool(o.locked) && (o.turn === undefined || isSmallInt(o.turn, 100_000))
+        ? { ...env, t: "lock", locked: o.locked, ...(o.turn === undefined ? {} : { turn: o.turn as number }) }
+        : null;
     case "mission":
       return o.pick === 0 || o.pick === 1 ? { ...env, t: "mission", pick: o.pick } : null;
     case "pact": {

@@ -19,6 +19,9 @@ export function Board3DLab() {
   const [reach, setReach] = useState(Number(q.get("reach") ?? 3));
   const [tone, setTone] = useState<HighlightTone | "">((q.get("tone") as HighlightTone) ?? "");
   const [selected, setSelected] = useState<number | null>(null);
+  // ?core=<seat>&hold=<0-3>: show a CORE holder's standard and Hold ring
+  const coreSeat = q.get("core") === null ? null : Number(q.get("core"));
+  const hold = Number(q.get("hold") ?? 0);
   const layout = useMemo(() => getLayout(players), [players]);
   const seats = useMemo(
     () => SIGNS.slice(0, players).map((s) => seatStyle({ name: s, color: s, emblem: s })),
@@ -27,14 +30,14 @@ export function Board3DLab() {
   const territories = useMemo<Territory[]>(() => {
     const homes = layout.homes.map((id) => layout.tiles[id]!.hex);
     return layout.tiles.map((t) => {
-      if (t.kind === "core") return { owner: null, troops: 6 };
+      if (t.kind === "core") return { owner: coreSeat, troops: 6 };
       const d = homes.map((h) => hexDistance(h, t.hex));
       const best = Math.min(...d);
       if (best > reach || d.filter((x) => x === best).length > 1)
         return { owner: null, troops: t.kind === "gate" ? 2 : 0 };
       return { owner: d.indexOf(best), troops: t.kind === "home" ? 6 : 3 };
     });
-  }, [layout, reach]);
+  }, [layout, reach, coreSeat]);
   const highlight = useMemo(() => {
     if (!tone || selected == null) return null;
     return { ids: new Set(layout.adjacency[selected] ?? []), tone };
@@ -49,6 +52,7 @@ export function Board3DLab() {
         selected={selected}
         highlight={highlight}
         dimOthers={!!highlight}
+        coreHold={coreSeat === null ? null : { seat: coreSeat, hold }}
         onTileTap={(id) => setSelected((s) => (s === id ? null : id))}
       />
       <div

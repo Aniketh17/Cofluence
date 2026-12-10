@@ -1,6 +1,6 @@
 # CONFLUENCE
 
-A private browser strategy game for 2–6 players on an island of hexes. Each turn every player has 30 seconds to place up to three orders (CONQUER, ATTACK, FORTIFY, REINFORCE) in secret; then all orders resolve at the same moment on the server. Home Bases can never be attacked, so nobody is eliminated.
+A private browser strategy game for 2–6 players on an island of hexes. Each turn every player has 60 seconds to place up to three orders (CONQUER, ATTACK, FORTIFY, REINFORCE) in secret; then all orders resolve at the same moment on the server. Home Bases can never be attacked, so nobody is eliminated.
 
 > **Branch status (`redesign/hex-conquest`):** feature-complete under the Final Gameplay and Experience Lock (2026-12-10). The CORE is the only way to win: capture a rival's Gate, qualify with 9 territories and an unbroken route from your Home Base, storm the CORE from turn 5 and hold it for 3 turn-ends. There is no turn limit and no Influence; a match otherwise ends by forfeit, a unanimous draw, or everyone leaving. Secret missions (+3 troops), Pincer and Truce PACTs, 19 events in cycles, a guided tutorial and a full-screen, landscape-first HUD are complete. The live site still runs the original prototype (`prototype-v1`); nothing on this branch is pushed or deployed.
 

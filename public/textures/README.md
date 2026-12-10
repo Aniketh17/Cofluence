@@ -35,3 +35,5 @@ Made for this project from SVG noise filters (feTurbulence with diffuse and spec
 Poly Haven 1k CC0 maps, each set as `_diff`, `_nor` and `_rough` WebP: grass (leafy_grass), field (aerial_grass_rock), foliage (forest_leaves_02), cliff (cliff_side), rock (rocky_terrain_02), marble (marble_01), sandstone (white_sandstone_bricks), plaster (plastered_wall), blocks (large_sandstone_blocks), roof (clay_roof_tiles_02), paving (stone_pavers), sand (coast_sand_01), bark (bark_brown_02).
 
 `sky.hdr` is Poly Haven's kloofendal_48d_partly_cloudy_puresky (1k, CC0). `water_nor.webp` is the three.js example water normal map (MIT).
+
+`3d/512/` holds half-size copies of the same files for the medium and low quality tiers (made by `.qa/tex3d-half.mjs`).

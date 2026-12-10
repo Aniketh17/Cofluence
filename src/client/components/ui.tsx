@@ -18,6 +18,12 @@ export function Modal({
   label: string;
   dismissable?: boolean;
 }) {
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current === open) return;
+    was.current = open;
+    sfx.play(open ? "open" : "close");
+  }, [open]);
   useEffect(() => {
     if (!open || !dismissable) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose?.();

@@ -15,6 +15,7 @@ import { Btn, Ring } from "../components/ui.tsx";
 import { useRemaining } from "../lib/clock.ts";
 import { MISSIONS } from "../../domain/conquest/missions.ts";
 import { sfx } from "../lib/sfx.ts";
+import { pickLine } from "../lib/announcer.ts";
 
 const END_TEXT: Record<MatchResults["endReason"], string> = {
   core: "CORE victory",
@@ -46,11 +47,20 @@ export function Results({
   const [tab, setTab] = useState<"board" | "core" | "players" | "timeline">("board");
   const [tlPage, setTlPage] = useState(0);
   useEffect(() => {
-    if (r && !played.current) {
-      played.current = true;
+    if (!r || played.current) return;
+    played.current = true;
+    const champ = r.standings.find((p) => p.winner);
+    if (!champ) {
+      sfx.play("phase");
+      sfx.say(r.endReason === "draw" ? "The match ends in a draw." : "The match is over.", 3);
+    } else if (champ.id === view.you) {
       sfx.play("victory");
+      sfx.say(pickLine("victory"), 3);
+    } else {
+      sfx.play("defeat");
+      sfx.say(pickLine("defeat", { name: champ.name }), 3);
     }
-  }, [r]);
+  }, [r, view.you]);
 
   const layout = useMemo(
     () => (r ? orientLayout(getLayout(r.players, r.boardVersion ?? 2), r.orientation) : null),

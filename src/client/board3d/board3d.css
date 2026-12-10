@@ -57,3 +57,42 @@
   top: 12px;
   margin: 0;
 }
+
+/* Until the island is ready the SVG map underneath takes every tap. */
+.board-stack:not(.is-ready) .board3d {
+  pointer-events: none;
+}
+.board-loading {
+  position: absolute;
+  z-index: 3;
+  left: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(255, 253, 246, 0.85);
+  color: #334155;
+  font-size: 0.75rem;
+  font-weight: 600;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.board-loading__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c9a23e;
+  animation: board-loading 1s ease-in-out infinite alternate;
+}
+@keyframes board-loading {
+  to {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .board-loading__dot {
+    animation: none;
+  }
+}

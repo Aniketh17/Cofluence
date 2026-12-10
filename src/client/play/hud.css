@@ -615,3 +615,191 @@
     top: calc(var(--hud-gap) + 100px);
   }
 }
+
+/* All three slots filled: say so, and draw the eye to Lock (orders are never locked for you). */
+.hud-ready {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(22, 101, 52, 0.92);
+  color: #f0fdf4;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+.hud-command.is-complete .hud-lock:not(.btn--ghost) {
+  animation: lock-ready 1.6s ease-in-out infinite;
+}
+@keyframes lock-ready {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(201, 162, 62, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(201, 162, 62, 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-command.is-complete .hud-lock:not(.btn--ghost) {
+    animation: none;
+  }
+}
+
+/* ── CORE holder: always on screen while someone holds the CORE (H-45) ── */
+.hud-corechip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 3px 10px 3px 3px;
+  border-radius: 999px;
+  border: 2px solid var(--holder, var(--gold));
+  background: linear-gradient(180deg, #fffdf6, #f3e7c6);
+  color: var(--ink-800);
+  font-weight: 700;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--holder, #c9a23e) 25%, transparent);
+  cursor: pointer;
+}
+.hud-corechip__text {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.hud-corechip__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
+}
+.hud-corechip__hold {
+  display: inline-flex;
+  gap: 3px;
+}
+.hud-corechip__hold i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--holder, var(--gold));
+  background: transparent;
+}
+.hud-corechip__hold i.on {
+  background: var(--holder, var(--gold));
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .hud-corechip {
+    font-size: 0.72rem;
+    padding: 2px 7px 2px 2px;
+  }
+  .hud-corechip__name {
+    max-width: 64px;
+  }
+}
+
+/* ── round popup: each player's own outcome, at the top (H-46) ── */
+.round-pop {
+  position: absolute;
+  z-index: 9;
+  top: calc(var(--hud-gap) + 60px);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 10px 8px 10px 16px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fffdf6, #f4ead0);
+  border: 2px solid var(--gold, #c9a23e);
+  box-shadow:
+    0 12px 32px rgba(15, 23, 42, 0.28),
+    inset 0 1px 0 #fff;
+  color: var(--ink-800);
+}
+.round-pop--good {
+  border-color: #3f8f4f;
+}
+.round-pop--bad {
+  border-color: #b4412f;
+}
+.round-pop--mixed {
+  border-color: #c08a2a;
+}
+.round-pop--core {
+  border-color: #b8902f;
+  background: linear-gradient(180deg, #fff6d8, #f1d989);
+}
+.round-pop__crown {
+  color: #9a7419;
+  flex: none;
+}
+.round-pop__body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.round-pop__turn {
+  font: 700 0.68rem var(--font-roman);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+.round-pop__head {
+  font-family: var(--font-roman);
+  font-size: 1.12rem;
+  line-height: 1.2;
+}
+.round-pop--good .round-pop__head {
+  color: #23683a;
+}
+.round-pop--bad .round-pop__head {
+  color: #9b2c1d;
+}
+.round-pop__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.round-pop__chip {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid rgba(184, 144, 47, 0.35);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.round-pop__btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--ink-700, #334155);
+  cursor: pointer;
+}
+.round-pop__btn:hover {
+  background: #fff;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .round-pop {
+    top: calc(var(--hud-gap) + 48px);
+    padding: 6px 6px 6px 12px;
+    gap: 6px;
+  }
+  .round-pop__head {
+    font-size: 0.95rem;
+  }
+  .round-pop__chip {
+    font-size: 0.68rem;
+  }
+}

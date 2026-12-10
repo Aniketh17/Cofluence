@@ -42,6 +42,16 @@ Everything runs on Cloudflare Workers Free: a single Worker that serves the stat
 
 The server owns the clock. Each phase has a deadline. Clients sync an offset from `serverNow` in each state message and draw countdowns locally. `TIME_SCALE` (a Worker var, default `1`) scales every phase, which lets the e2e test run whole matches in seconds.
 
+Planning lasts 60 s (H-44). The server applies any deadline that has passed before it reads a message, and `order` and `lock` carry their turn number, so a late or stale order is refused (I-55).
+
+## Client state during planning
+
+Each browser keeps its own selection: the chosen command, source, target, troop count and active slot. This state lives only in the match screen's component state. It resets only when the turn number or phase changes, never because a broadcast arrived (I-54). The slots always show the player's orders as the server stored them (`view.match.me.orders`), and the server stores orders per seat. Nobody else's orders are ever sent to a client.
+
+## Audio and the 3D board
+
+Audio is synthesised in the browser; see `docs/AUDIO.md`. The 3D board, its quality tiers and how it loads are described in `docs/BOARD_3D.md`.
+
 ## Reconnection
 
 If a socket drops, the seat is held for 2 minutes (`GRACE_MS`) and the player is shown as disconnected. If they reconnect with their stored token, the same seat is restored with full state. After the grace period, the player departs, using the same rules as Leave: it is a forfeit (SPEC §13.1). Their land turns neutral, their Home Base becomes an abandoned landmark, they rank last and cannot rejoin that match; if one active player is left, that player wins by forfeit. The grace period, like every timer, is multiplied by `TIME_SCALE` (1 in production, 0.08 on the e2e server).

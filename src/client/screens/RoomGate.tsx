@@ -22,6 +22,7 @@ import { Lobby } from "./Lobby.tsx";
 import { HexGame } from "../play/HexGame.tsx";
 import { Results } from "./Results.tsx";
 import { sfx } from "../lib/sfx.ts";
+import { pickLine } from "../lib/announcer.ts";
 
 export function RoomGate({
   code,
@@ -245,6 +246,19 @@ function RoomScreen({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastError]);
+
+  // A match starting after a finished one (a passed rematch vote) gets its own cue.
+  const lastStage = useRef(view?.stage ?? null);
+  useEffect(() => {
+    const st = view?.stage ?? null;
+    if (st === lastStage.current) return;
+    const from = lastStage.current;
+    lastStage.current = st;
+    if (st === "lobby" && from === "results") {
+      sfx.play("rematch");
+      sfx.say(pickLine("rematch"), 2);
+    } else if (st === "match" && from === "lobby") sfx.play("rematch");
+  }, [view?.stage]);
 
   useEffect(() => {
     const latest = quick[quick.length - 1];

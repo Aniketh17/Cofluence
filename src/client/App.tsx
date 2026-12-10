@@ -76,9 +76,15 @@ export function App() {
     const onPop = () => setRoute(parse(location.pathname));
     window.addEventListener("popstate", onPop);
     // first gesture unlocks audio
+    // Any tap or key resumes audio if the browser suspended it (iOS does after a call or lock).
     const unlock = () => sfx.unlock();
-    window.addEventListener("pointerdown", unlock, { once: true });
-    return () => window.removeEventListener("popstate", onPop);
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
   }, []);
 
   const go = useCallback((r: Route, replace = false) => {

@@ -337,6 +337,9 @@ export class RoomObject extends DurableObject<Env> {
     const now = Date.now();
     s.lastActivity = now;
     let r: Result = { ok: true };
+    // A deadline that has passed closes planning before this message is read, even if the alarm
+    // hasn't fired yet: late orders are refused, never slipped into the resolved turn.
+    if (s.match) advance(s.match.game, now);
 
     switch (msg.t) {
       case "identity": {
@@ -359,6 +362,10 @@ export class RoomObject extends DurableObject<Env> {
         r = this.startMatch(pid, now);
         break;
       case "order": {
+        if (s.match && msg.turn !== undefined && msg.turn !== s.match.game.turn) {
+          r = { ok: false, error: "That turn has already ended." };
+          break;
+        }
         const seat = this.seatOf(pid);
         r =
           s.match && seat >= 0
@@ -367,6 +374,10 @@ export class RoomObject extends DurableObject<Env> {
         break;
       }
       case "lock": {
+        if (s.match && msg.turn !== undefined && msg.turn !== s.match.game.turn) {
+          r = { ok: false, error: "That turn has already ended." };
+          break;
+        }
         const seat = this.seatOf(pid);
         r =
           s.match && seat >= 0

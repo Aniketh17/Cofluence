@@ -20,7 +20,7 @@ import {
   type ComponentRef,
 } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { Environment, MapControls } from "@react-three/drei";
+import { Environment, Lightformer, MapControls, PerformanceMonitor } from "@react-three/drei";
 import * as THREE from "three";
 import { Maximize2 } from "lucide-react";
 import type { HexMapProps, MapPin } from "../map/HexMap.tsx";
@@ -39,10 +39,14 @@ import { labelTexture, medallionTexture } from "./medallion.ts";
 import { buildScenery, BANNER_AT, MEDALLION_AT, type MatKey } from "./scenery.ts";
 import { bannerTexture, clothGeometry, clothMaterial } from "./banner.ts";
 import "./board3d.css";
+import { settings } from "./quality.ts";
+import { texturesLoaded } from "./materials.ts";
 
 export type Board3DProps = HexMapProps & {
   /** Called once the scene, its textures and the sky have loaded and the first frame is drawn. */
   onReady?: () => void;
+  /** The GPU dropped the WebGL context (out of memory, driver reset): the caller steps down. */
+  onLost?: () => void;
 };
 
 const PIN_COLOR: Record<MapPin["tone"], string> = {
@@ -64,9 +68,6 @@ const MARK: Record<"open" | "cut" | "closed" | "reach", { fill: string; text: st
 const reducedMotion = () =>
   typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Phones render at a lower pixel ratio: the board stays sharp and the frame rate smooth. */
-const PHONE = typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
-
 /** Commands from the HTML controls to the camera inside the canvas. */
 type CamCmd = { kind: "zoom"; f: number } | { kind: "pan"; dx: number; dz: number } | { kind: "fit" };
 
@@ -75,6 +76,13 @@ export const Board3D = memo(function Board3D(props: Board3DProps) {
   const cmd = useRef<CamCmd[]>([]);
   const send = (c: CamCmd) => cmd.current.push(c);
   const ins = props.insets ?? NO_INSETS;
+  const q = settings();
+  // The pixel ratio starts at the tier's best and drops a step whenever the frame rate does.
+  const [dpr, setDpr] = useState(() =>
+    Math.min(q.dpr[1], typeof devicePixelRatio === "number" ? devicePixelRatio : 1),
+  );
+  const onLost = useRef(props.onLost);
+  onLost.current = props.onLost;
   const label = (id: number) => {
     if (props.tileLabel) return props.tileLabel(id);
     const t = props.layout.tiles[id]!;
@@ -110,15 +118,27 @@ export const Board3D = memo(function Board3D(props: Board3DProps) {
       onKeyDown={onKeyDown}
     >
       <Canvas
-        shadows
-        dpr={[1, PHONE ? 1.5 : 2]}
-        gl={{ antialias: true, powerPreference: "high-performance" }}
+        shadows={q.shadowMap > 0 ? "soft" : false}
+        frameloop={q.fps ? "demand" : "always"}
+        dpr={dpr}
+        gl={{ antialias: q.antialias, powerPreference: "high-performance" }}
         camera={{ fov: 30, near: 0.3, far: 400 }}
         onCreated={({ gl }) => {
           gl.toneMapping = THREE.ACESFilmicToneMapping;
-          gl.toneMappingExposure = 1.0;
+          gl.toneMappingExposure = q.envLighting === "none" ? 1.1 : 1.0;
+          gl.domElement.addEventListener("webglcontextlost", (e) => {
+            e.preventDefault();
+            onLost.current?.();
+          });
         }}
       >
+        {q.fps && <FrameCap fps={q.fps} />}
+        <PerformanceMonitor
+          // with a frame cap, only a rate well under the cap counts as struggling
+          bounds={q.fps ? () => [q.fps! * 0.6, q.fps! * 0.9] : undefined}
+          onDecline={() => setDpr((d) => Math.max(q.dpr[0], Math.round((d - 0.25) * 4) / 4))}
+          flipflops={3}
+        />
         <Suspense fallback={null}>
           <World island={island} cmd={cmd} {...props} />
         </Suspense>
@@ -153,6 +173,22 @@ export const Board3D = memo(function Board3D(props: Board3DProps) {
   );
 });
 
+/**
+ * Geometry built once per island and kept outside React. While the sky loads, React suspends and
+ * discards the scene's memoised values, so building these in useMemo repeated seconds of work.
+ */
+const islandCache = new WeakMap<Island, Map<string, unknown>>();
+function perIsland<T>(island: Island, key: string, make: () => T): T {
+  let m = islandCache.get(island);
+  if (!m) islandCache.set(island, (m = new Map()));
+  if (!m.has(key)) {
+    const t0 = performance.now();
+    m.set(key, make());
+    performance.measure?.(`board3d:build:${key}`, { start: t0, end: performance.now() });
+  }
+  return m.get(key) as T;
+}
+
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
 type WorldProps = Board3DProps & { island: Island; cmd: React.RefObject<CamCmd[]> };
@@ -161,16 +197,42 @@ function World(p: WorldProps) {
   const { island } = p;
   return (
     <>
-      <Suspense fallback={null}>
+      {settings().envLighting === "hdr" ? (
         <Environment
           files="/textures/3d/sky.hdr"
           background
           backgroundBlurriness={0.03}
           environmentIntensity={0.7}
         />
-      </Suspense>
+      ) : (
+        <>
+          <PlainSky />
+          {settings().envLighting === "lite" && (
+            // A tiny generated environment: warm sun panel, sky dome and green ground bounce.
+            <Environment resolution={64} environmentIntensity={0.7}>
+              <color attach="background" args={["#a9cfe8"]} />
+              <Lightformer intensity={4} color="#ffd9a8" position={[-20, 19, -12]} scale={[12, 12, 1]} />
+              <Lightformer
+                intensity={1.2}
+                color="#d4e8ff"
+                position={[0, 25, 0]}
+                rotation-x={Math.PI / 2}
+                scale={[60, 60, 1]}
+              />
+              <Lightformer
+                intensity={0.35}
+                color="#7c9a58"
+                position={[0, -6, 0]}
+                rotation-x={-Math.PI / 2}
+                scale={[60, 60, 1]}
+              />
+            </Environment>
+          )}
+        </>
+      )}
       <Sun radius={island.radius} />
-      <hemisphereLight args={["#d7ecff", "#4f6a2f", 0.45]} />
+      <hemisphereLight args={["#d7ecff", "#4f6a2f", settings().envLighting === "none" ? 1.25 : 0.45]} />
+      {settings().envLighting === "none" && <ambientLight color="#fff3e0" intensity={0.9} />}
       <Camera {...p} />
       <Sea island={island} />
       <Land {...p} />
@@ -184,21 +246,75 @@ function World(p: WorldProps) {
   );
 }
 
-/** Mounted only once every suspended asset above it has loaded; reports after the first frame. */
+/**
+ * Mounted once every suspended asset above it (the sky) has loaded. Waits for the textures too,
+ * then for two drawn frames, so the board fades in complete: nothing pops in afterwards.
+ */
 function Ready({ onReady }: { onReady?: () => void }) {
+  const { gl, scene, camera } = useThree();
+  const [loaded, setLoaded] = useState(false);
+  const frames = useRef(0);
   const done = useRef(false);
+  useEffect(() => {
+    let live = true;
+    const mark = (n: string) => performance.mark?.(`board3d:${n}`);
+    mark("scene");
+    void texturesLoaded()
+      .then(() => {
+        mark("textures");
+        // Compile every shader before the first visible frame, in parallel where the browser
+        // supports it (KHR_parallel_shader_compile), so the page never freezes while it happens.
+        return gl.compileAsync(scene, camera).catch(() => undefined);
+      })
+      .then(() => {
+        mark("compiled");
+        if (live) setLoaded(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [gl, scene, camera]);
   useFrame(() => {
-    if (done.current) return;
+    if (!loaded || done.current || ++frames.current < 2) return;
     done.current = true;
+    performance.mark?.("board3d:ready");
     requestAnimationFrame(() => onReady?.());
   });
+  return null;
+}
+
+/**
+ * Draws a frame `fps` times a second (frameloop "demand"): the sea and banners keep moving while
+ * the GPU, battery and the other tabs get a rest. Controls ask for extra frames while panning.
+ */
+function FrameCap({ fps }: { fps: number }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    const id = window.setInterval(() => invalidate(), 1000 / fps);
+    return () => window.clearInterval(id);
+  }, [invalidate, fps]);
+  return null;
+}
+
+/** The low tier's sky: the painted sky image behind the board, with no image-based lighting. */
+function PlainSky() {
+  const { scene } = useThree();
+  useEffect(() => {
+    const t = new THREE.TextureLoader().load("/textures/sky.webp");
+    t.colorSpace = THREE.SRGBColorSpace;
+    scene.background = t;
+    return () => {
+      scene.background = null;
+      t.dispose();
+    };
+  }, [scene]);
   return null;
 }
 
 /** Golden-hour sun from the upper left, casting soft shadows across the island. */
 function Sun({ radius }: { radius: number }) {
   const ref = useRef<THREE.DirectionalLight>(null);
-  const small = typeof innerWidth !== "undefined" && Math.min(innerWidth, innerHeight) < 600;
+  const size = settings().shadowMap;
   useLayoutEffect(() => {
     const l = ref.current;
     if (!l) return;
@@ -217,8 +333,8 @@ function Sun({ radius }: { radius: number }) {
       position={[-20, 19, -12]}
       intensity={2.3}
       color="#ffd9a8"
-      castShadow
-      shadow-mapSize={small ? [1024, 1024] : [2048, 2048]}
+      castShadow={size > 0}
+      shadow-mapSize={[size || 512, size || 512]}
       shadow-bias={-0.0005}
       shadow-normalBias={0.025}
     />
@@ -230,10 +346,27 @@ function Sun({ radius }: { radius: number }) {
 const TILT = (40 * Math.PI) / 180; // camera elevation above the horizon
 const CAM_PREFIX = "confluence.cam3d.";
 
+/**
+ * The HUD's insets, ignoring changes under 24 px. The HUD's bars change size with what they show
+ * (a longer order, the resolution text, a chip appearing); the board shouldn't move for that.
+ */
+function useSteadyInsets(ins: { top: number; right: number; bottom: number; left: number }) {
+  const ref = useRef(ins);
+  const r = ref.current;
+  if (
+    Math.abs(ins.top - r.top) >= 24 ||
+    Math.abs(ins.bottom - r.bottom) >= 24 ||
+    Math.abs(ins.left - r.left) >= 24 ||
+    Math.abs(ins.right - r.right) >= 24
+  )
+    ref.current = ins;
+  return ref.current;
+}
+
 function Camera(p: WorldProps) {
   const { camera, size, scene } = useThree();
   const ctl = useRef<ComponentRef<typeof MapControls>>(null);
-  const ins = p.insets ?? NO_INSETS;
+  const ins = useSteadyInsets(p.insets ?? NO_INSETS);
   const fit = useMemo(() => {
     const persp = camera as THREE.PerspectiveCamera;
     const freeW = Math.max(1, size.width - ins.left - ins.right),
@@ -248,50 +381,89 @@ function Camera(p: WorldProps) {
     // the near edge of a tilted board looks wider than its middle, so the width needs more room
     return Math.max(dv * 0.9, dh * 1.12) * Math.min(fill, 1.6) ** 0.15;
   }, [camera, size, ins.left, ins.right, ins.top, ins.bottom, p.island.radius]);
+  const tdx = (ins.left - ins.right) / 2,
+    tdy = (ins.top - ins.bottom) / 2;
 
   // distance haze, scaled to the view: the island stays crisp and the far sea fades into the sky
   useLayoutEffect(() => {
     scene.fog = new THREE.Fog("#cfe0ea", fit * 1.15, fit * 3.2);
   }, [scene, fit]);
 
-  // the HUD's insets: shift the projection so the board centres in the free area
-  useLayoutEffect(() => {
+  /**
+   * What the camera shows now. When the view changes (HUD insets, window size, a phone's address
+   * bar) these ease towards the new fit and centre over a few frames instead of jumping.
+   */
+  const live = useRef<{ fit: number; dx: number; dy: number } | null>(null);
+  const offset = (dx: number, dy: number) => {
     const persp = camera as THREE.PerspectiveCamera;
-    const dx = (ins.left - ins.right) / 2,
-      dy = (ins.top - ins.bottom) / 2;
-    if (dx || dy) persp.setViewOffset(size.width, size.height, -dx, -dy, size.width, size.height);
+    if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01)
+      persp.setViewOffset(size.width, size.height, -dx, -dy, size.width, size.height);
     else persp.clearViewOffset();
     persp.updateProjectionMatrix();
-  }, [camera, size, ins.left, ins.right, ins.top, ins.bottom]);
-
+  };
   const place = (tx: number, tz: number, d: number) => {
     camera.position.set(tx, Math.sin(TILT) * d, tz + Math.cos(TILT) * d);
     camera.lookAt(tx, 0, tz);
     ctl.current?.target.set(tx, 0, tz);
     ctl.current?.update();
   };
+  const bounds = (f: number) => {
+    if (!ctl.current) return;
+    ctl.current.minDistance = f * 0.28;
+    ctl.current.maxDistance = f * 1.15;
+  };
+  // First placement: the remembered view, or the whole board.
   useLayoutEffect(() => {
+    if (live.current) return;
+    live.current = { fit, dx: tdx, dy: tdy };
+    offset(tdx, tdy);
+    bounds(fit);
     const saved = readCam(p.cameraKey);
     if (saved) place(saved.x, saved.z, saved.k * fit);
     else place(0, 0, fit);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fit]);
+  }, []);
+  // A resize resets the projection's full size: re-apply the current offset at once.
+  useLayoutEffect(() => {
+    if (live.current) offset(live.current.dx, live.current.dy);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [size.width, size.height]);
 
   const dist = () => (ctl.current ? camera.position.distanceTo(ctl.current.target) : fit);
   const remember = () => {
     const t = ctl.current?.target;
-    if (t) writeCam(p.cameraKey, { x: t.x, z: t.z, k: dist() / fit });
+    const a = live.current;
+    if (t && a) writeCam(p.cameraKey, { x: t.x, z: t.z, k: dist() / a.fit });
   };
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const a = live.current;
+    const c = ctl.current;
+    if (!a || !c) return;
+    const k = 1 - Math.exp(-Math.min(delta, 0.1) * 7);
+    if (a.fit !== fit) {
+      const ratio = dist() / a.fit;
+      a.fit = Math.abs(fit - a.fit) < fit * 0.002 ? fit : a.fit + (fit - a.fit) * k;
+      bounds(Math.max(a.fit, fit));
+      c.minDistance = Math.min(a.fit, fit) * 0.28;
+      place(c.target.x, c.target.z, ratio * a.fit);
+      if (a.fit === fit) bounds(fit);
+    }
+    if (a.dx !== tdx || a.dy !== tdy) {
+      const near = Math.abs(tdx - a.dx) < 0.5 && Math.abs(tdy - a.dy) < 0.5;
+      a.dx = near ? tdx : a.dx + (tdx - a.dx) * k;
+      a.dy = near ? tdy : a.dy + (tdy - a.dy) * k;
+      offset(a.dx, a.dy);
+    }
     const q = p.cmd.current;
-    if (!q?.length || !ctl.current) return;
-    const t = ctl.current.target;
-    for (const c of q.splice(0)) {
-      if (c.kind === "fit") {
-        place(0, 0, fit);
+    if (!q?.length) return;
+    const t = c.target;
+    for (const cm of q.splice(0)) {
+      if (cm.kind === "fit") {
+        place(0, 0, a.fit);
         writeCam(p.cameraKey, null);
-      } else if (c.kind === "zoom") place(t.x, t.z, Math.min(fit * 1.15, Math.max(fit * 0.28, dist() * c.f)));
-      else place(t.x + c.dx, t.z + c.dz, dist());
+      } else if (cm.kind === "zoom")
+        place(t.x, t.z, Math.min(a.fit * 1.15, Math.max(a.fit * 0.28, dist() * cm.f)));
+      else place(t.x + cm.dx, t.z + cm.dz, dist());
     }
     remember();
   });
@@ -304,8 +476,6 @@ function Camera(p: WorldProps) {
       enableDamping
       dampingFactor={0.12}
       screenSpacePanning={false}
-      minDistance={fit * 0.28}
-      maxDistance={fit * 1.15}
       onEnd={remember}
       onChange={() => {
         // keep the island in view: the target never leaves the board
@@ -356,8 +526,11 @@ function writeCam(key: string | undefined, v: { x: number; z: number; k: number 
 
 function Sea({ island }: { island: Island }) {
   const mat = useMemo(seaMaterial, []);
-  const shallow = useMemo(() => shallowsTexture(island, 1024, 1.4, 1.2), [island]);
-  const surf = useMemo(() => shallowsTexture(island, 1024, 0.18, 1.05), [island]);
+  const res = settings().tier === "high" ? 1024 : 512;
+  const { shallow, surf } = perIsland(island, "sea", () => ({
+    shallow: shallowsTexture(island, res, 1.4, 1.2),
+    surf: shallowsTexture(island, res, 0.18, 1.05),
+  }));
   const still = useMemo(reducedMotion, []);
   useFrame((_, dt) => {
     const n = mat.normalMap;
@@ -404,17 +577,16 @@ function Land(p: WorldProps) {
   const ground = useMemo(groundMaterial, []);
   const paving = useMemo(pavingMaterial, []);
   const cliffs = useMemo(cliffMaterial, []);
-  const cliffGeo = useMemo(() => cliffGeometry(island), [island]);
-  const tops = useMemo(() => layout.tiles.map((t) => tileTopGeometry(island, t)), [island, layout]);
-  const outlines = useMemo(
-    () => ({
-      owned: layout.tiles.map((t) => outlineGeometry(island, t, 0.95, 0.075, 0.03)),
-      kerb: layout.tiles.map((t) => outlineGeometry(island, t, 1, 0.022, 0.012)),
-      lit: layout.tiles.map((t) => outlineGeometry(island, t, 0.9, 0.1, 0.05)),
-      fill: layout.tiles.map((t) => tileTopGeometry(island, t, 4, 0.03)),
-    }),
-    [island, layout],
-  );
+  const cliffGeo = perIsland(island, "cliffs", () => cliffGeometry(island));
+  const tops = perIsland(island, "tops", () => layout.tiles.map((t) => tileTopGeometry(island, t)));
+  const outlines = perIsland(island, "outlines", () => ({
+    owned: layout.tiles.map((t) => outlineGeometry(island, t, 0.95, 0.075, 0.03)),
+    kerb: layout.tiles.map((t) => outlineGeometry(island, t, 1, 0.022, 0.012)),
+    lit: layout.tiles.map((t) => outlineGeometry(island, t, 0.9, 0.1, 0.05)),
+    fill: layout.tiles.map((t) => tileTopGeometry(island, t, 4, 0.03)),
+  }));
+  // Keyed on the seats' looks, not the array: every server message brings a new seats array.
+  const seatKey = seats.map((s) => `${s.color}|${s.faded ? 1 : 0}`).join(",");
   const ownerMats = useMemo(
     () =>
       seats.map(
@@ -432,8 +604,10 @@ function Land(p: WorldProps) {
             polygonOffsetFactor: -2,
           }),
       ),
-    [seats],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [seatKey],
   );
+  useEffect(() => () => ownerMats.forEach((m) => m.dispose()), [ownerMats]);
   const kerbMat = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
@@ -447,8 +621,9 @@ function Land(p: WorldProps) {
     [],
   );
   const lit = p.highlight;
+  const litTone = lit?.tone ?? null;
   const litMat = useMemo(() => {
-    const c = new THREE.Color(lit ? TONE_COLOR[lit.tone] : "#fff");
+    const c = new THREE.Color(litTone ? TONE_COLOR[litTone] : "#fff");
     const base = { side: THREE.DoubleSide, depthWrite: false, transparent: true } as const;
     return {
       line: new THREE.MeshBasicMaterial({ ...base, color: c, toneMapped: false }),
@@ -456,7 +631,8 @@ function Land(p: WorldProps) {
       dim: new THREE.MeshBasicMaterial({ ...base, color: "#0b1620", opacity: 0.42 }),
       sel: new THREE.MeshBasicMaterial({ ...base, color: "#ffffff", toneMapped: false }),
     };
-  }, [lit]);
+  }, [litTone]);
+  useEffect(() => () => Object.values(litMat).forEach((m) => m.dispose()), [litMat]);
 
   const tap = (id: number) => (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -532,7 +708,7 @@ function sceneryMaterials(): Record<MatKey, THREE.Material> {
 }
 
 function Scenery({ island }: { island: Island }) {
-  const geos = useMemo(() => buildScenery(island), [island]);
+  const geos = perIsland(island, "scenery", () => buildScenery(island));
   const mats = useMemo(sceneryMaterials, []);
   return (
     <group>
@@ -638,6 +814,50 @@ function Banners(p: WorldProps) {
           </group>
         );
       })}
+      <CoreStandard {...p} pole={pole} finial={finial} matFor={matFor} />
+    </group>
+  );
+}
+
+/**
+ * The CORE holder's standard: a tall pole planted beside the rotunda with a large waving banner in
+ * the holder's flag, seen by every player from the default camera. It changes hands the moment the
+ * CORE does and is taken down when the CORE is empty. Drawn from the server's territories alone.
+ */
+function CoreStandard(
+  p: WorldProps & {
+    pole: THREE.Material;
+    finial: THREE.Material;
+    matFor: (key: string, seat: WorldProps["seats"][number], phase: number) => THREE.Material;
+  },
+) {
+  const { island, layout, territories, seats } = p;
+  const geo = useMemo(() => clothGeometry(0.62, 0.92), []);
+  const own = territories[layout.coreId]?.owner;
+  const seat = own == null ? undefined : seats[own];
+  if (!seat) return null;
+  const [cx, cz] = island.centers[layout.coreId]!;
+  const x = cx - 0.62,
+    z = cz + 0.5;
+  const y = island.height(x, z);
+  const h = 2.25;
+  return (
+    <group position={[x, y, z]} rotation-y={-0.35}>
+      <mesh material={p.pole} castShadow position-y={h / 2}>
+        <cylinderGeometry args={[0.02, 0.026, h, 8]} />
+      </mesh>
+      <mesh material={p.finial} position-y={h + 0.05}>
+        <sphereGeometry args={[0.06, 12, 10]} />
+      </mesh>
+      <mesh material={p.pole} position={[0.3, h - 0.03, 0]} rotation-z={Math.PI / 2}>
+        <cylinderGeometry args={[0.011, 0.011, 0.66, 6]} />
+      </mesh>
+      <mesh
+        geometry={geo}
+        material={p.matFor(`${seat.emblem}|${seat.color}|core`, seat, 0.4)}
+        position={[0.012, h - 0.05, 0]}
+        castShadow
+      />
     </group>
   );
 }
@@ -716,7 +936,7 @@ function Overlays(p: WorldProps) {
           </sprite>
         );
       })}
-      {p.coreHold && p.coreHold.hold > 0 && (
+      {p.coreHold && (
         <HoldRing
           island={island}
           hold={p.coreHold.hold}

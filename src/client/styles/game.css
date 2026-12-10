@@ -1129,9 +1129,6 @@
   }
 }
 @media (max-width: 420px) {
-  .hud-right .sound-toggle .icon-btn:last-child {
-    display: none;
-  }
   .action-card {
     padding: 10px;
   }
@@ -1217,4 +1214,107 @@
   align-items: center;
   gap: 4px 12px;
   margin: 6px 0;
+}
+
+/* ── sound settings (docs/AUDIO.md) ── */
+.sound-settings {
+  display: grid;
+  gap: 12px;
+  min-width: min(380px, 80vw);
+}
+.sound-settings__title {
+  margin: 0;
+  font-family: var(--font-roman);
+}
+.sound-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.6);
+  border: 1px solid rgba(184, 144, 47, 0.25);
+}
+.sound-row.is-off {
+  opacity: 0.6;
+}
+.sound-row--master {
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 700;
+}
+.sound-row__main {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+.sound-row__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sound-row__name {
+  font-weight: 700;
+}
+.sound-row__hint {
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+.sound-row input[type="range"] {
+  width: 100%;
+  min-height: 32px;
+  accent-color: var(--gold, #c9a23e);
+}
+.switch {
+  appearance: none;
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: #cbd5e1;
+  cursor: pointer;
+  transition: background 0.2s;
+  flex: none;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s;
+}
+.switch:checked {
+  background: var(--sea, #0f766e);
+}
+.switch:checked::after {
+  transform: translateX(18px);
+}
+.switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.sound-settings__note {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--ink-500);
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .sound-settings {
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .sound-settings__title,
+  .sound-settings__note,
+  .sound-settings .btn,
+  .sound-row--master {
+    grid-column: 1 / -1;
+  }
+  .sound-row {
+    padding: 6px 10px;
+  }
 }

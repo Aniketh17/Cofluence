@@ -148,7 +148,7 @@ export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => v
               <Users size={18} /> Private rooms: share a code or link
             </li>
             <li>
-              <Zap size={18} /> 30-second turns, a 20-turn match, then overtime: take and hold the CORE to win
+              <Zap size={18} /> 60-second turns, a 20-turn match, then overtime: take and hold the CORE to win
             </li>
             <li>
               <ShieldCheck size={18} /> No accounts, nothing stored

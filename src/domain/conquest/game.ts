@@ -2,7 +2,7 @@
  * The match state machine for hex conquest. Pure: the room server owns time and sockets and
  * calls these functions; everything here is deterministic given the same inputs.
  *
- *   planning (30 s) ──deadline, or everyone connected has locked──▶ resolution (report shown)
+ *   planning (60 s) ──deadline, or everyone connected has locked──▶ resolution (report shown)
  *        ▲                                                                   │
  *        └──────────────────────── next turn ◀──────────────────────────────┘ … ▶ ended
  *
@@ -53,7 +53,7 @@ export const LOG_LIMIT = 400;
 export const START_TROOPS = 4;
 /** Troops on each player's own Gate at the start (G-3). Free Gates start neutral and empty. */
 export const GATE_START_TROOPS = 2;
-export const PLANNING_MS = 30_000; // LOCKED: shared 30-second planning window
+export const PLANNING_MS = 60_000; // shared 60-second planning window (H-44; was 30 s)
 export const RESOLUTION_MS = 9_000; // IMPL: time to play the reveal animation and read the report
 
 export type GamePhase = "planning" | "resolution" | "ended";

@@ -15,6 +15,10 @@
     "src/proto",
     "src/shared",
     "src/client/tutorial/lessons.ts",
-    "src/client/components/emblems.ts"
+    "src/client/components/emblems.ts",
+    "src/client/play/roundSummary.ts",
+    "src/client/lib/announcer.ts",
+    "src/client/lib/audioPrefs.ts",
+    "src/client/board3d/qualityRules.ts"
   ]
 }

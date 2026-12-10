@@ -1,5 +1,5 @@
 /**
- * The match screen: shared 30-second planning with three order slots, then the resolved turn.
+ * The match screen: shared 60-second planning with three order slots, then the resolved turn.
  *
  * The server is the only authority. This screen proposes orders and shows the server's answer:
  * the slots always display `view.match.me.orders` as the server stored them. Valid targets and
@@ -63,6 +63,8 @@ import { SoundToggle } from "../components/SoundToggle.tsx";
 import { FullscreenButton } from "../components/OrientationGate.tsx";
 import { useRemaining } from "../lib/clock.ts";
 import { sfx } from "../lib/sfx.ts";
+import { pickLine } from "../lib/announcer.ts";
+import { RoundBanner } from "./RoundBanner.tsx";
 import {
   COMMAND_HINT,
   COMMAND_LABEL,
@@ -135,15 +137,22 @@ export function HexGame({
   );
   const docked = wide && panel !== null;
   const stage = matchStage(m.turn);
-  const openPanel = (p: PanelId) => setPanel(p);
+  const openPanel = (p: PanelId) => {
+    if (panel !== p) sfx.play("open");
+    setPanel(p);
+  };
   const playRef = useRef<HTMLDivElement>(null);
   const insets = useHudInsets(playRef, panel, docked);
-  const togglePanel = (p: PanelId) => setPanel((cur) => (cur === p ? null : p));
+  const togglePanel = (p: PanelId) => {
+    sfx.play(panel === p ? "close" : "open");
+    setPanel((cur) => (cur === p ? null : p));
+  };
   // Wide screens show the turn report as soon as a turn resolves, then go back for planning.
+  // The turn's outcome now appears in the round popup at the top (H-46); the full report stays one
+  // tap away. A report left open goes back to the CORE panel when planning starts.
   useEffect(() => {
     if (!wide) return;
-    if (m.phase === "resolution") setPanel("report");
-    else if (m.phase === "planning") setPanel((cur) => (cur === "report" ? "core" : cur));
+    if (m.phase === "planning") setPanel((cur) => (cur === "report" ? "core" : cur));
   }, [m.phase, m.turn, wide]);
   // Turn 1: the secret mission must be chosen, so its panel opens once on every screen.
   const missionShown = useRef(false);
@@ -162,15 +171,44 @@ export function HexGame({
   const [refusal, setRefusal] = useState<string | null>(null);
   useEffect(() => setRefusal(null), [draft?.kind, draft?.from, draft?.to, slot]);
 
-  // New turn: reset the draft and start at the first slot.
+  // New turn or phase: reset the draft and start at the first slot. Keyed on the turn number and
+  // phase alone: every server broadcast (another player placing or locking an order) delivers a new
+  // view object, and keying on any object in it would wipe this player's half-made selection.
+  const advanceFrom = useRef<number | null>(null);
+  useEffect(() => {
+    sfx.setScene("match");
+    return () => sfx.setScene("menu");
+  }, []);
+  // Sound and narration for a new phase. Not on the first render (joining mid-turn is silent).
+  const phaseKey = useRef(`${m.turn}|${m.phase}`);
+  useEffect(() => {
+    const key = `${m.turn}|${m.phase}`;
+    if (phaseKey.current === key) return;
+    phaseKey.current = key;
+    if (m.phase === "planning") {
+      sfx.play("phase");
+      if (m.event && EVENTS[m.event]) {
+        sfx.play("event");
+        sfx.say(pickLine("event", { event: EVENTS[m.event]!.name }), 1);
+      }
+    }
+  }, [m.turn, m.phase, m.event]);
   useEffect(() => {
     setDraft(null);
     setPactPick(null);
     setSlot(0);
-    if (m.phase === "planning") sfx.play("phase");
-    else if (m.phase === "resolution" && m.lastReport?.battles.some((b) => b.captor !== null))
-      sfx.play("capture");
-  }, [m.turn, m.phase, m.lastReport]);
+    advanceFrom.current = null;
+  }, [m.turn, m.phase]);
+
+  // A confirmed order moves the selection to the next empty slot, once the server has accepted it
+  // (a refused order stays in its slot so it can be fixed).
+  useEffect(() => {
+    const from = advanceFrom.current;
+    if (from === null || !slots[from]) return;
+    advanceFrom.current = null;
+    const next = [1, 2, 3].map((d) => (from + d) % 3).find((i) => !slots[i]);
+    if (next !== undefined) setSlot(next);
+  }, [slots]);
 
   const remaining = useRemaining(m.phaseEndsAt);
   const total = m.phaseEndsAt - m.phaseStartedAt;
@@ -393,16 +431,24 @@ export function HexGame({
 
   const confirm = () => {
     if (!pending || !fits(pending)) return;
-    sfx.play(pending.kind === "fortify" ? "fortify" : "select");
-    send({ t: "order", slot, order: pending });
+    sfx.play(
+      pending.kind === "fortify"
+        ? "fortify"
+        : pending.kind === "reinforce"
+          ? "reinforce"
+          : pending.kind === "attack"
+            ? "attack"
+            : "confirm",
+    );
+    send({ t: "order", slot, order: pending, turn: m.turn });
     setDraft(null);
-    const nextEmpty = [0, 1, 2].find((i) => i !== slot && !slots[i]);
-    if (nextEmpty !== undefined) setSlot(nextEmpty);
+    advanceFrom.current = slot;
   };
 
   const editSlot = (i: number) => {
     if (!editable) return;
     setSlot(i);
+    advanceFrom.current = null;
     const o = slots[i];
     if (!o) return setDraft(null);
     if (o.kind === "fortify") setDraft({ kind: "fortify", from: null, to: o.at, count: 1 });
@@ -411,8 +457,8 @@ export function HexGame({
 
   const clearSlot = (i: number) => {
     if (!editable) return;
-    sfx.play("unlock");
-    send({ t: "order", slot: i, order: null });
+    sfx.play("cancel");
+    send({ t: "order", slot: i, order: null, turn: m.turn });
     if (i === slot) setDraft(null);
   };
 
@@ -420,7 +466,7 @@ export function HexGame({
     if (!planning) return;
     sfx.play(locked ? "unlock" : "lock");
     setDraft(null);
-    send({ t: "lock", locked: !locked });
+    send({ t: "lock", locked: !locked, turn: m.turn });
   };
 
   // Keyboard: C / A / F / R pick a command, 1–3 pick a slot, Enter confirms, Esc cancels, L locks.
@@ -434,8 +480,10 @@ export function HexGame({
     if (cmd && editable) pickCommand(cmd);
     else if (["1", "2", "3"].includes(k) && editable) editSlot(Number(k) - 1);
     else if (k === "escape" && pactPick !== null) setPactPick(null);
-    else if (k === "escape" && draft) setDraft(null);
-    else if (k === "escape" && panel && !docked) setPanel(null);
+    else if (k === "escape" && draft) {
+      sfx.play("cancel");
+      setDraft(null);
+    } else if (k === "escape" && panel && !docked) setPanel(null);
     else if (k === "enter" && pending && el?.tagName !== "BUTTON") confirm();
     else if (k === "l" && planning) toggleLock();
     else return;
@@ -568,6 +616,12 @@ export function HexGame({
         />
       </section>
 
+      <RoundBanner
+        m={m}
+        coreId={layout.coreId}
+        onReport={() => openPanel("report")}
+        shift={(insets.left - insets.right) / 2}
+      />
       <header className="hud-top">
         <div className="brand brand--sm hud-brand">
           <span className="brand-mark" aria-hidden="true" />
@@ -604,7 +658,7 @@ export function HexGame({
             size={32}
             stroke={4}
             color={
-              m.phase === "planning" ? (remaining < 5000 ? "var(--danger)" : "var(--gold)") : "var(--sun)"
+              m.phase === "planning" ? (remaining < 10000 ? "var(--danger)" : "var(--gold)") : "var(--sun)"
             }
           >
             {Math.ceil(remaining / 1000)}
@@ -613,6 +667,27 @@ export function HexGame({
             {m.phase === "planning" ? "Planning" : m.phase === "resolution" ? "Resolving" : "Match over"}
           </span>
         </div>
+        {m.core.holder !== null && m.seats[m.core.holder] && (
+          <button
+            type="button"
+            className="hud-corechip"
+            style={{ "--holder": seats[m.core.holder]?.color } as React.CSSProperties}
+            onClick={() => openPanel("core")}
+            aria-label={`CORE held by ${m.seats[m.core.holder]!.name}, Hold ${m.core.hold} of 3`}
+            title={`${m.seats[m.core.holder]!.name} holds the CORE. Hold ${m.core.hold}/3: three turns wins.`}
+          >
+            <Avatar color={m.seats[m.core.holder]!.color} emblem={m.seats[m.core.holder]!.emblem} size={22} />
+            <span className="hud-corechip__text">
+              <Crown size={12} aria-hidden="true" />{" "}
+              <span className="hud-corechip__name">{m.seats[m.core.holder]!.name}</span>
+            </span>
+            <span className="hud-corechip__hold" aria-hidden="true">
+              {[0, 1, 2].map((i) => (
+                <i key={i} className={i < m.core.hold ? "on" : ""} />
+              ))}
+            </span>
+          </button>
+        )}
         {(m.event || m.nextEvent) && (
           <button
             type="button"
@@ -807,17 +882,25 @@ export function HexGame({
             layout={layout}
             onCount={(c) => setDraft({ ...draft, count: c })}
             onConfirm={confirm}
-            onCancel={() => setDraft(null)}
+            onCancel={() => {
+              sfx.play("cancel");
+              setDraft(null);
+            }}
           />
         </div>
       )}
 
-      <footer className="hud-command" aria-label="Orders">
+      <footer className={`hud-command${editable && placed === 3 ? " is-complete" : ""}`} aria-label="Orders">
+        {editable && placed === 3 && !draft && (
+          <p className="hud-ready" role="status">
+            All three orders placed. Review them, then lock.
+          </p>
+        )}
         <ol className="hud-slots" aria-label={`Your orders, ${placed} of 3 placed`}>
           {slots.map((o, i) => (
             <li
               key={i}
-              className={`hud-slot${i === slot && editable ? " is-active" : ""}${o ? " is-filled" : ""}`}
+              className={`hud-slot${i === slot && editable && (placed < 3 || !!draft) ? " is-active" : ""}${o ? " is-filled" : ""}`}
               onClick={() => editSlot(i)}
               tabIndex={editable ? 0 : undefined}
               role={editable ? "button" : undefined}

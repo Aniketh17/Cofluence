@@ -104,13 +104,14 @@ The server randomises only what doesn't affect fairness: which seat gets which H
 
 ## 4. Turn structure — LOCKED
 
-1. **Planning (30 s, server clock):**
+1. **Planning (60 s, server clock; H-44):**
    - Every player places up to **3 orders**. Orders are optional, and an unused slot does nothing.
    - Players can change their orders until they lock.
    - Each order goes privately to the server as it is placed.
    - At the deadline, whatever has been placed counts, whether or not the player locked (IMPL).
-   - If every connected player has locked, the turn resolves early (IMPL).
-2. **Resolution:** the server resolves all orders at the same moment (§8). The board then animates the result and a turn report is shown.
+   - If every connected player has locked, the turn resolves early (IMPL). A lock never moves the deadline for anyone else.
+   - Orders and locks are stamped with their turn; the server refuses any that arrive after the deadline or for an earlier turn (I-55).
+2. **Resolution:** the server resolves all orders at the same moment (§8). Each player then sees their own outcome in a popup at the top of the screen (H-46); the full turn report is one tap away.
 3. The next turn's event is revealed and planning restarts.
 
 No player ever sees another player's orders before they are revealed. Click order, lock order and seat number never affect any outcome.
