@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { usePhoneLandscape } from "../components/OrientationGate.tsx";
+import { useAutoFit } from "../lib/useAutoFit.ts";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
@@ -13,19 +15,19 @@ import {
   Swords,
 } from "lucide-react";
 import { Modal, Btn } from "../components/ui.tsx";
-import { getLayout } from "../../domain/hex/layout.ts";
+import { getLayout, type BoardLayout } from "../../domain/hex/layout.ts";
 import { createGame } from "../../domain/conquest/game.ts";
 import { EVENTS, EVENT_IDS } from "../../domain/conquest/events.ts";
 import { MISSIONS, MISSION_IDS } from "../../domain/conquest/missions.ts";
-import { HexMap } from "../map/HexMap.tsx";
+import { HexMap, type HighlightTone } from "../map/HexMap.tsx";
 import { seatStyle } from "../play/describe.ts";
 
 const KEY = "confluence.onboarded.v2";
 export const onboardingSeen = () => localStorage.getItem(KEY) === "1";
 
 const DEMO_SEATS = [
-  seatStyle({ name: "You", color: "aquilae", emblem: "eagle" }),
-  seatStyle({ name: "Rival", color: "tritones", emblem: "trident" }),
+  seatStyle({ name: "You", color: "aquarius", emblem: "aquarius" }),
+  seatStyle({ name: "Rival", color: "cancer", emblem: "cancer" }),
 ];
 
 const SLIDES = [
@@ -51,7 +53,7 @@ const SLIDES = [
   },
   {
     title: "The road to the CORE",
-    body: "Own 9 territories and capture a Gate that isn't your own region's, joined to your Home Base by your land. From turn 5, attack the CORE from that Gate across its bridge: its guardian has 6 troops. Hold it, still qualified, for 3 turns and you win. There is no turn limit: the CORE is the only way to win.",
+    body: "Own 9 territories and capture a Gate that isn't your own region's, joined to your Home Base by your land. From turn 5, attack the CORE from that Gate across its bridge: its guardian has 6 troops. Hold it, still qualified, for 3 turns and you win. A match is 20 turns, then overtime in blocks of 5 with the same rules: the CORE is the only way to win.",
     art: "core",
   },
   {
@@ -61,21 +63,67 @@ const SLIDES = [
   },
 ];
 
-function Art({ kind }: { kind: string }) {
+const ICONS: Record<string, (typeof Flag)[]> = {
+  orders: [Flag, Swords, Shield],
+  commands: [Flag, Swords, Shield, MoveRight],
+  battle: [Swords, Shield],
+  core: [Crosshair],
+  pacts: [ScrollText, Handshake],
+};
+
+/** What each slide lights up on the island (phones show the island on every slide, as the tutorial does). */
+function litFor(kind: string, l: BoardLayout): { ids: ReadonlySet<number>; tone: HighlightTone } | null {
+  const home = l.homes[0]!;
+  switch (kind) {
+    case "orders":
+      return { ids: new Set([home, ...l.adjacency[home]!]), tone: "inspect" };
+    case "commands":
+      return { ids: new Set(l.adjacency[home]), tone: "conquer" };
+    case "battle": {
+      const rival = l.homes[1]!;
+      return { ids: new Set([rival, ...l.adjacency[rival]!]), tone: "attack" };
+    }
+    case "core":
+      return { ids: new Set([l.coreId, ...l.gates]), tone: "inspect" };
+    case "pacts":
+      return { ids: new Set(l.homes), tone: "reinforce" };
+    default:
+      return null;
+  }
+}
+
+function Art({ kind, phone }: { kind: string; phone: boolean }) {
   const layout = useMemo(() => getLayout(2), []);
   const board = useMemo(() => createGame(2, 0, 1).territories, []);
+  const lit = useMemo(() => (phone ? litFor(kind, layout) : null), [phone, kind, layout]);
+  const icons = ICONS[kind] ?? [];
+  if (phone)
+    return (
+      <div className="ob-map">
+        <HexMap
+          layout={layout}
+          territories={board}
+          seats={DEMO_SEATS}
+          focusSeat={0}
+          highlight={lit}
+          dimOthers={!!lit}
+        />
+        {icons.length > 0 && (
+          <div className="ob-badges" aria-hidden="true">
+            {icons.map((I, i) => (
+              <span key={i}>
+                <I size={18} />
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    );
   if (kind === "board")
     return <HexMap layout={layout} territories={board} seats={DEMO_SEATS} focusSeat={0} />;
-  const icons = {
-    orders: [Flag, Swords, Shield],
-    commands: [Flag, Swords, Shield, MoveRight],
-    battle: [Swords, Shield],
-    core: [Crosshair],
-    pacts: [ScrollText, Handshake],
-  }[kind] ?? [Flag];
   return (
     <div className="ob-icons">
-      {icons.map((I, i) => (
+      {(icons.length ? icons : [Flag]).map((I, i) => (
         <motion.span
           key={i}
           className="ob-icon"
@@ -101,6 +149,8 @@ export function Onboarding({
 }) {
   const [i, setI] = useState(0);
   const [rules, setRules] = useState(false);
+  const phone = usePhoneLandscape();
+  const fitRef = useAutoFit<HTMLDivElement>(phone);
   const close = () => {
     localStorage.setItem(KEY, "1");
     setI(0);
@@ -121,11 +171,11 @@ export function Onboarding({
                 exit={{ opacity: 0, x: -40 }}
                 transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
               >
-                <Art kind={s.art} />
+                <Art kind={s.art} phone={phone} />
               </motion.div>
             </AnimatePresence>
           </div>
-          <div className="ob-text">
+          <div className="ob-text" ref={fitRef}>
             <span className="eyebrow">
               How to play · {i + 1} / {SLIDES.length}
             </span>
@@ -173,20 +223,22 @@ export function Onboarding({
                 </Btn>
               )}
             </div>
-            <button className="link-btn" onClick={() => setRules(true)}>
-              Full rules reference →
-            </button>
-            {onTutorial && (
-              <button
-                className="link-btn"
-                onClick={() => {
-                  localStorage.setItem(KEY, "1");
-                  onTutorial();
-                }}
-              >
-                Play the guided tutorial →
+            <div className="ob-links">
+              <button className="link-btn" onClick={() => setRules(true)}>
+                Full rules reference →
               </button>
-            )}
+              {onTutorial && (
+                <button
+                  className="link-btn"
+                  onClick={() => {
+                    localStorage.setItem(KEY, "1");
+                    onTutorial();
+                  }}
+                >
+                  Play the guided tutorial →
+                </button>
+              )}
+            </div>
           </div>
         </div>
       ) : (
@@ -196,17 +248,40 @@ export function Onboarding({
   );
 }
 
-export function RulesReference({ onBack }: { onBack?: () => void }) {
+function MissionList({ ids }: { ids: readonly (typeof MISSION_IDS)[number][] }) {
   return (
-    <div className="rules">
-      {onBack && (
-        <button className="back-link" onClick={onBack}>
-          <ArrowLeft size={16} /> Back to the tour
-        </button>
-      )}
-      <h2>Rules reference</h2>
-      <section>
-        <h3>A turn</h3>
+    <dl className="rules-events">
+      {ids.map((id) => (
+        <div key={id}>
+          <dt>{MISSIONS[id].name}</dt>
+          <dd>
+            {MISSIONS[id].text}
+            {id === "diplomat" && " Not dealt in 2-player games."}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function EventList({ ids }: { ids: readonly (typeof EVENT_IDS)[number][] }) {
+  return (
+    <dl className="rules-events">
+      {ids.map((id) => (
+        <div key={id}>
+          <dt>{EVENTS[id].name}</dt>
+          <dd>{EVENTS[id].text}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const RULE_SECTIONS: { title: string; body: React.ReactNode }[] = [
+  {
+    title: "A turn",
+    body: (
+      <>
         <ol>
           <li>
             <b>Planning (30s):</b> place up to three orders. Any slot may stay empty. Lock when you're done;
@@ -221,9 +296,13 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             Events below).
           </li>
         </ol>
-      </section>
-      <section>
-        <h3>Commands</h3>
+      </>
+    ),
+  },
+  {
+    title: "Commands",
+    body: (
+      <>
         <ul>
           <li>
             <b>CONQUER:</b> move 1 troop from one of your territories into an empty neighbouring territory. If
@@ -245,9 +324,13 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             A territory holds at most 8 troops. Captured territory doesn't attack again in the same turn.
           </li>
         </ul>
-      </section>
-      <section>
-        <h3>Battles</h3>
+      </>
+    ),
+  },
+  {
+    title: "Battles",
+    body: (
+      <>
         <ul>
           <li>
             Every attacker is a separate side, and the defenders count as a side too. Only the strictly
@@ -256,9 +339,13 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
           <li>If no side is strictly largest, the defender holds and always keeps at least 1 troop.</li>
           <li>Attackers' troops that leave never come back, win or lose.</li>
         </ul>
-      </section>
-      <section>
-        <h3>Growth</h3>
+      </>
+    ),
+  },
+  {
+    title: "Growth",
+    body: (
+      <>
         <ul>
           <li>After each turn, territories below 3 troops gain 1. Home Bases gain 2, up to 6.</li>
           <li>
@@ -267,9 +354,13 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
           </li>
           <li>The CORE's guardian goes back to 6 every turn while nobody holds it.</li>
         </ul>
-      </section>
-      <section>
-        <h3>Secret missions</h3>
+      </>
+    ),
+  },
+  {
+    title: "Secret missions",
+    body: (
+      <>
         <ul>
           <li>
             You are dealt 2 missions from different categories and choose 1 before the end of turn 1 (or you
@@ -280,20 +371,21 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             challenges and never decide the winner.
           </li>
         </ul>
-        <dl className="rules-events">
-          {MISSION_IDS.map((id) => (
-            <div key={id}>
-              <dt>{MISSIONS[id].name}</dt>
-              <dd>
-                {MISSIONS[id].text}
-                {id === "diplomat" && " Not dealt in 2-player games."}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-      <section>
-        <h3>Gates</h3>
+      </>
+    ),
+  },
+  {
+    title: "Missions I",
+    body: <MissionList ids={MISSION_IDS.slice(0, 4)} />,
+  },
+  {
+    title: "Missions II",
+    body: <MissionList ids={MISSION_IDS.slice(4)} />,
+  },
+  {
+    title: "Gates",
+    body: (
+      <>
         <ul>
           <li>
             Each Gate's round <b>plaque</b> shows the region it belongs to and never changes; its{" "}
@@ -314,9 +406,13 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             your connected land).
           </li>
         </ul>
-      </section>
-      <section>
-        <h3>PACTs</h3>
+      </>
+    ),
+  },
+  {
+    title: "PACTs: the Pincer",
+    body: (
+      <>
         <ul>
           <li>
             <b>Pincer:</b> only the two players either side of a rival in the seating ring can form one,
@@ -328,6 +424,15 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             no reward. One Pincer per player per turn, never the same pair two turns in a row, and none in
             2-player matches.
           </li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    title: "Truces",
+    body: (
+      <>
+        <ul>
           <li>
             <b>Truce:</b> no attacks between the two of you for this turn and the next. It isn't enforced:
             attacking your Truce partner is a public <b>Betrayal</b>, shown as a marker for 3 turns.
@@ -337,30 +442,47 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             Gates or troops. A PACT never adds orders or moves troops.
           </li>
         </ul>
-      </section>
-      <section>
-        <h3>Events</h3>
+      </>
+    ),
+  },
+  {
+    title: "Events",
+    body: (
+      <>
         <ul>
           <li>
             From turn 2, every turn has one public <b>event</b>, shown at the start of planning and lasting
-            that turn only. The next one is revealed with the turn results. No event repeats in a match.
+            that turn only. The next one is revealed with the turn results. Events run in cycles of 19: each
+            appears once per cycle, and never on two turns in a row.
           </li>
           <li>
             Events never add orders, move troops on their own, touch Home Bases' protection or change the
             CORE's Hold count. Core Tremor and Sealed Bridges only appear from turn 5.
           </li>
         </ul>
-        <dl className="rules-events">
-          {EVENT_IDS.map((id) => (
-            <div key={id}>
-              <dt>{EVENTS[id].name}</dt>
-              <dd>{EVENTS[id].text}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-      <section>
-        <h3>Winning</h3>
+      </>
+    ),
+  },
+  {
+    title: "Events I–V",
+    body: <EventList ids={EVENT_IDS.slice(0, 5)} />,
+  },
+  {
+    title: "Events VI–X",
+    body: <EventList ids={EVENT_IDS.slice(5, 10)} />,
+  },
+  {
+    title: "Events XI–XV",
+    body: <EventList ids={EVENT_IDS.slice(10, 15)} />,
+  },
+  {
+    title: "Events XVI–XIX",
+    body: <EventList ids={EVENT_IDS.slice(15)} />,
+  },
+  {
+    title: "Winning",
+    body: (
+      <>
         <ul>
           <li>
             <b>CORE victory:</b> qualify (9 territories, Gates included, and a captured Gate that isn't your
@@ -369,8 +491,10 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             row. Hold 3/3 wins at once. If any condition breaks, Hold goes back to 0.
           </li>
           <li>
-            <b>No turn limit.</b> The match goes on until someone wins at the CORE. Territory and troop counts
-            are shown for information only and never decide a winner.
+            <b>20 turns, then overtime.</b> A match is planned for 20 turns. If nobody has won by then, it
+            goes into overtime in blocks of 5 turns, with the same rules and three orders each, until someone
+            wins at the CORE. Territory and troop counts are shown for information only and never decide a
+            winner.
           </li>
           <li>Home Bases can never be attacked, so nobody is eliminated by play.</li>
           <li>
@@ -379,7 +503,71 @@ export function RulesReference({ onBack }: { onBack?: () => void }) {
             one player is left, they win by forfeit.
           </li>
         </ul>
-      </section>
+      </>
+    ),
+  },
+];
+
+/**
+ * The full rules. On a phone held sideways it is paged, one section at a time with tabs, so nothing
+ * ever scrolls (SPEC §17); elsewhere it is one page.
+ */
+export function RulesReference({ onBack }: { onBack?: () => void }) {
+  const phone = usePhoneLandscape();
+  const [page, setPage] = useState(0);
+  const fitRef = useAutoFit<HTMLElement>(phone);
+  const back = onBack && (
+    <button className="back-link" onClick={onBack}>
+      <ArrowLeft size={16} /> Back to the tour
+    </button>
+  );
+  if (phone) {
+    const sec = RULE_SECTIONS[page]!;
+    return (
+      <div className="rules rules--paged">
+        <div className="rules-head">
+          {back}
+          <h2>
+            Rules <span className="muted">· {sec.title}</span>
+          </h2>
+          <span className="muted tiny rules-count">
+            {page + 1} / {RULE_SECTIONS.length}
+          </span>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            disabled={page === 0}
+            onClick={() => setPage(page - 1)}
+            aria-label="Previous section"
+          >
+            <ArrowLeft size={16} />
+          </button>
+          <button
+            type="button"
+            className="btn btn--sky btn--sm"
+            disabled={page === RULE_SECTIONS.length - 1}
+            onClick={() => setPage(page + 1)}
+            aria-label="Next section"
+          >
+            <ArrowRight size={16} />
+          </button>
+        </div>
+        <section ref={fitRef} className="rules-page" role="tabpanel" aria-label={sec.title}>
+          {sec.body}
+        </section>
+      </div>
+    );
+  }
+  return (
+    <div className="rules">
+      {back}
+      <h2>Rules reference</h2>
+      {RULE_SECTIONS.map((r) => (
+        <section key={r.title}>
+          <h3>{r.title}</h3>
+          {r.body}
+        </section>
+      ))}
     </div>
   );
 }

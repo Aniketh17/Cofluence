@@ -2,7 +2,9 @@
  * Guided tutorial (SPEC §15): fixed example boards, one taught move per step, no time pressure and
  * no opponents (H-08). Outcomes come from the real rules engine.
  */
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { usePhoneLandscape } from "../components/OrientationGate.tsx";
+import { useAutoFit } from "../lib/useAutoFit.ts";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ArrowLeft,
@@ -40,9 +42,9 @@ import "../play/play.css";
 import "./tutorial.css";
 
 const SEATS = [
-  seatStyle({ name: "You", color: "aquilae", emblem: "eagle" }),
-  seatStyle({ name: "Ally", color: "tritones", emblem: "trident" }),
-  seatStyle({ name: "Rival", color: "leones", emblem: "lion" }),
+  seatStyle({ name: "You", color: "aquarius", emblem: "aquarius" }),
+  seatStyle({ name: "Ally", color: "cancer", emblem: "cancer" }),
+  seatStyle({ name: "Rival", color: "aries", emblem: "aries" }),
 ];
 const ICON: Record<OrderKind, typeof Flag> = {
   conquer: Flag,
@@ -57,29 +59,53 @@ type Stage = "command" | "propose" | "source" | "target" | "done";
 export function Tutorial({ go }: { go: (r: Route) => void }) {
   const layout = useMemo(() => getLayout(TUTORIAL_PLAYERS), []);
   const lessons = useMemo(() => buildLessons(), []);
-  const [i, setI] = useState(0);
+  // ?step=N opens a lesson directly on the dev server only (layout QA); production always starts at 1.
+  const [i, setI] = useState(() => {
+    if (!import.meta.env.DEV || typeof location === "undefined") return 0;
+    const n = Number(new URLSearchParams(location.search).get("step"));
+    return Number.isInteger(n) && n >= 1 && n <= lessons.length ? n - 1 : 0;
+  });
   const lesson = lessons[i]!;
+  const phone = usePhoneLandscape();
+  const progress = (
+    <div className="tut-progress" aria-label={`Step ${i + 1} of ${lessons.length}`}>
+      {lessons.map((l, k) => (
+        <i key={l.id} className={k < i ? "done" : k === i ? "on" : ""} />
+      ))}
+    </div>
+  );
+  // A phone held sideways has no room for a top bar: Exit and the progress join Back and Next.
+  const phoneBar = phone ? (
+    <>
+      <Btn
+        className="btn btn--ghost tut-exit"
+        onClick={() => go({ name: "home" })}
+        aria-label="Exit the tutorial"
+      >
+        <HomeIcon size={18} />
+      </Btn>
+      {progress}
+    </>
+  ) : null;
   return (
-    <div className="tut">
-      <header className="play-top">
-        <div className="brand brand--sm">
-          <span className="brand-mark" aria-hidden="true" />
-          CONFLUENCE
-        </div>
-        <div className="play-turn">
-          <GraduationCap size={18} /> Tutorial
-        </div>
-        <div className="tut-progress" aria-label={`Step ${i + 1} of ${lessons.length}`}>
-          {lessons.map((l, k) => (
-            <i key={l.id} className={k < i ? "done" : k === i ? "on" : ""} />
-          ))}
-        </div>
-        <div className="play-top__right">
-          <Btn className="btn btn--ghost btn--sm" onClick={() => go({ name: "home" })}>
-            <HomeIcon size={16} /> Exit
-          </Btn>
-        </div>
-      </header>
+    <div className={`tut${phone ? " tut--phone" : ""}`}>
+      {!phone && (
+        <header className="play-top">
+          <div className="brand brand--sm">
+            <span className="brand-mark" aria-hidden="true" />
+            CONFLUENCE
+          </div>
+          <div className="play-turn">
+            <GraduationCap size={18} /> Tutorial
+          </div>
+          {progress}
+          <div className="play-top__right">
+            <Btn className="btn btn--ghost btn--sm" onClick={() => go({ name: "home" })}>
+              <HomeIcon size={16} /> Exit
+            </Btn>
+          </div>
+        </header>
+      )}
       {/* A fresh step component per lesson resets its state. */}
       <Step
         key={lesson.id}
@@ -91,6 +117,7 @@ export function Tutorial({ go }: { go: (r: Route) => void }) {
         onNext={i < lessons.length - 1 ? () => setI(i + 1) : null}
         onFinish={() => go({ name: "create" })}
         onHome={() => go({ name: "home" })}
+        phoneBar={phoneBar}
       />
     </div>
   );
@@ -105,6 +132,7 @@ function Step({
   onNext,
   onFinish,
   onHome,
+  phoneBar,
 }: {
   lesson: Lesson;
   layout: ReturnType<typeof getLayout>;
@@ -114,7 +142,10 @@ function Step({
   onNext: (() => void) | null;
   onFinish: () => void;
   onHome: () => void;
+  /** On a phone held sideways: Exit and progress, shown in the nav row. */
+  phoneBar: ReactNode;
 }) {
+  const fitRef = useAutoFit<HTMLDivElement>(phoneBar != null, 0.72);
   const reading = lesson.command === null;
   const [stage, setStage] = useState<Stage>(lesson.joint ? "propose" : "command");
   const [proposed, setProposed] = useState(false);
@@ -284,117 +315,120 @@ function Step({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
           >
-            <span className="eyebrow">
-              Step {index + 1} of {total}
-            </span>
-            <h2>{lesson.title}</h2>
-            {stage !== "done" ? (
-              <>
-                <p>{lesson.task}</p>
-                {(!lesson.joint ? lesson.example : []).map((e) => (
-                  <p key={e.note} className="tut-example">
-                    <span className="tut-tag">Example</span> {e.note}
-                  </p>
-                ))}
-                {stage === "propose" && (
-                  <div className="pact-offer">
-                    <p className="small">
-                      <Handshake size={14} /> A Pincer: you and Ally, Rival's two neighbours in the seating
-                      ring, both ATTACK one of Rival's territories from your own land and your forces combine.
-                      You lead, so the territory will be yours.
+            <div className="tut-content" ref={fitRef}>
+              <span className="eyebrow">
+                Step {index + 1} of {total}
+              </span>
+              <h2>{lesson.title}</h2>
+              {stage !== "done" ? (
+                <>
+                  <p>{lesson.task}</p>
+                  {(!lesson.joint ? lesson.example : []).map((e) => (
+                    <p key={e.note} className="tut-example">
+                      <span className="tut-tag">Example</span> {e.note}
                     </p>
-                    <button
-                      type="button"
-                      className="btn btn--sm btn--primary"
-                      onClick={() => setHint("pick")}
-                    >
-                      <Handshake size={14} /> Propose a Pincer to Ally (you lead)
-                    </button>
-                    {hint === "pick" && (
-                      <p className="small tut-hint" role="status">
-                        Now tap Rival's highlighted territory.
+                  ))}
+                  {stage === "propose" && (
+                    <div className="pact-offer">
+                      <p className="small">
+                        <Handshake size={14} /> A Pincer: you and Ally, Rival's two neighbours in the seating
+                        ring, both ATTACK one of Rival's territories from your own land and your forces
+                        combine. You lead, so the territory will be yours.
                       </p>
-                    )}
-                  </div>
-                )}
-                {proposed && (
-                  <p className="tut-example" role="status">
-                    <span className="tut-tag">Example</span> Ally accepted and will attack with 4. Now place
-                    your own ATTACK on the target.
-                  </p>
-                )}
-                {!reading && (
-                  <div className="commands" role="group" aria-label="Commands">
-                    {COMMANDS.map((k) => {
-                      const I = ICON[k];
-                      return (
-                        <button
-                          key={k}
-                          type="button"
-                          className={`cmd tone-${k}${stage !== "command" && stage !== "propose" && k === lesson.command ? " is-on" : ""}`}
-                          onClick={() => pick(k)}
-                          aria-pressed={stage !== "command" && stage !== "propose" && k === lesson.command}
-                        >
-                          <I size={18} />
-                          {COMMAND_LABEL[k]}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-                {stage === "source" && (
-                  <p className="small">Tap your highlighted Home Base to move troops from it.</p>
-                )}
-                {hint && hint !== "pick" && (
-                  <p className="play-hint__why" role="alert">
-                    {hint}
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                <ul className="report-list">
-                  {report?.battles.map((b, k) => (
-                    <li key={k}>
-                      <Swords size={14} /> {describeBattle(b, layout, SEATS)}
-                    </li>
-                  ))}
-                  {report?.conquests.map((c, k) => (
-                    <li key={`c${k}`}>
-                      <Flag size={14} /> You took {name(c.target)}.
-                    </li>
-                  ))}
-                  {report?.reinforcements.map((r, k) => (
-                    <li key={`r${k}`}>
-                      <MoveRight size={14} /> {r.count} troops moved to {name(r.to)}.
-                    </li>
-                  ))}
-                </ul>
-                <p>{lesson.after}</p>
-                {game && !won && (
-                  <div className="tut-hold">
-                    <p className="small">
-                      <b>Hold {game.core.hold}/3.</b> End quiet turns to see Hold count up. In a real match
-                      rivals would try to storm the CORE or cut your chain.
+                      <button
+                        type="button"
+                        className="btn btn--sm btn--primary"
+                        onClick={() => setHint("pick")}
+                      >
+                        <Handshake size={14} /> Propose a Pincer to Ally (you lead)
+                      </button>
+                      {hint === "pick" && (
+                        <p className="small tut-hint" role="status">
+                          Now tap Rival's highlighted territory.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  {proposed && (
+                    <p className="tut-example" role="status">
+                      <span className="tut-tag">Example</span> Ally accepted and will attack with 4. Now place
+                      your own ATTACK on the target.
                     </p>
-                    <Btn className="btn btn--sky btn--sm" onClick={endTurn}>
-                      End turn <ArrowRight size={16} />
-                    </Btn>
-                  </div>
-                )}
-                {won && (
-                  <p className="report-win" role="status">
-                    <Crown size={18} /> Hold 3/3: you win the match!
-                  </p>
-                )}
-              </>
-            )}
+                  )}
+                  {!reading && (
+                    <div className="commands" role="group" aria-label="Commands">
+                      {COMMANDS.map((k) => {
+                        const I = ICON[k];
+                        return (
+                          <button
+                            key={k}
+                            type="button"
+                            className={`cmd tone-${k}${stage !== "command" && stage !== "propose" && k === lesson.command ? " is-on" : ""}`}
+                            onClick={() => pick(k)}
+                            aria-pressed={stage !== "command" && stage !== "propose" && k === lesson.command}
+                          >
+                            <I size={18} />
+                            {COMMAND_LABEL[k]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {stage === "source" && (
+                    <p className="small">Tap your highlighted Home Base to move troops from it.</p>
+                  )}
+                  {hint && hint !== "pick" && (
+                    <p className="play-hint__why" role="alert">
+                      {hint}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <ul className="report-list">
+                    {report?.battles.map((b, k) => (
+                      <li key={k}>
+                        <Swords size={14} /> {describeBattle(b, layout, SEATS)}
+                      </li>
+                    ))}
+                    {report?.conquests.map((c, k) => (
+                      <li key={`c${k}`}>
+                        <Flag size={14} /> You took {name(c.target)}.
+                      </li>
+                    ))}
+                    {report?.reinforcements.map((r, k) => (
+                      <li key={`r${k}`}>
+                        <MoveRight size={14} /> {r.count} troops moved to {name(r.to)}.
+                      </li>
+                    ))}
+                  </ul>
+                  <p>{lesson.after}</p>
+                  {game && !won && (
+                    <div className="tut-hold">
+                      <p className="small">
+                        <b>Hold {game.core.hold}/3.</b> End quiet turns to see Hold count up. In a real match
+                        rivals would try to storm the CORE or cut your chain.
+                      </p>
+                      <Btn className="btn btn--sky btn--sm" onClick={endTurn}>
+                        End turn <ArrowRight size={16} />
+                      </Btn>
+                    </div>
+                  )}
+                  {won && (
+                    <p className="report-win" role="status">
+                      <Crown size={18} /> Hold 3/3: you win the match!
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
             <div className="ob-nav">
+              {phoneBar}
               {onBack ? (
                 <Btn className="btn btn--ghost" onClick={onBack}>
                   <ArrowLeft size={18} /> Back
                 </Btn>
-              ) : (
+              ) : phoneBar ? null : (
                 <Btn className="btn btn--ghost" onClick={onHome}>
                   Exit
                 </Btn>

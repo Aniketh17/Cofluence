@@ -2,6 +2,56 @@
 
 Date: 2026-12-10. Branch: `redesign/hex-conquest`, committed locally only. **Nothing has been pushed or deployed.** The live site still runs `prototype-v1`.
 
+## Amendment: overtime, landscape phones, zodiac flags and realistic graphics
+
+### Root cause of the phone problems
+
+- **The phone layouts were sized for 390 px tall screens**, but a phone in landscape with Safari's or Chrome's bars showing leaves only 320–360 px. Content that didn't fit fell back to scrolling, which is hard on a sideways phone.
+- **The home map was sized from the window, not from its panel**, so on short screens its Fit button was half off-screen.
+- **How to Play used long pages of text and a separate layout** from the tutorial, so most of each page needed scrolling.
+- **Old, unused lobby styles** (`.slots`, `.slot` in `play.css`) were overriding the lobby once a match had been opened, collapsing the player list into one dashed column.
+
+### What changed
+
+- **Overtime (H-39, SPEC §14.1).** Turns 1–20 are the standard match; then Overtime I (21–25), II (26–30) and so on, without end. The top bar shows the block, and each block opens with an announcement. It is a label only: three orders a turn, CORE-only victory, draws and forfeits as before.
+- **Landscape-only phones (H-40).**
+  - Held upright, a phone shows only the rotate card. The app stays mounted underneath, so a match and its orders survive rotation.
+  - Every screen fits a landscape phone with no vertical or horizontal scrolling: home (the map fits its panel, Fit fully visible), create and join, lobby, the tutorial, How to Play (now laid out like the tutorial: map on one side, a card on the other, with the relevant tiles lit), the rules (split into more pages), the match HUD and results.
+  - Text that might not fit scales itself down a little (`useAutoFit`) instead of scrolling. Touch targets are at least 44 px.
+- **Zodiac flags (H-41).** The six factions are replaced by the twelve zodiac signs, Aries to Pisces, each with its own colour and a gold-thread glyph drawn as an SVG path. One player per sign in a room; names are still chosen by the players. Old rooms are migrated to free signs on load.
+- **Realistic graphics (H-42).**
+  - The board is painted with real photographic materials: grass, meadow, cliffs, shore, marble, sandstone walls, clay roof tiles (CC0 photo textures from Poly Haven), and a sea and sky baked in-house.
+  - Flags are dyed linen with gold-thread glyphs, bronze poles and finials, and they move in the wind. Troop counts are enamelled bronze discs, and the buildings have real shading and contact shadows.
+  - Panels, buttons and the HUD are limestone, bronze and verdigris instead of flat colours.
+  - Free assets only, all served by the game itself; credits are in `public/textures/README.md`.
+
+### Evidence
+
+Screenshots (landscape phone at 844 px wide unless noted) are in `docs/screenshots/`:
+
+| Screen                                     | File                    |
+| ------------------------------------------ | ----------------------- |
+| Landing                                    | `01-landing.webp`       |
+| Tutorial                                   | `02-tutorial.webp`      |
+| How to Play                                | `03-how-to-play.webp`   |
+| Lobby                                      | `04-lobby.webp`         |
+| Gameplay, 6 players                        | `05-gameplay-6p.webp`   |
+| Overtime IV, turn XXXVI, three order slots | `06-overtime.webp`      |
+| Results, 5 players                         | `07-results-5p.webp`    |
+| Portrait gate (390 × 844 upright)          | `08-portrait-gate.webp` |
+| Zodiac flags                               | `09-zodiac-flags.webp`  |
+
+- **No-scroll check.** `.qa/fit-check.mjs` opened every screen (home, create, join, lobby, 9 tutorial steps, 6 How to Play pages, 11 rules pages, reconnect) at 844×340, 667×320, 640×360, 915×390 and 932×430. Final run: **no page scroll, no inner scroll, nothing off-screen or clipped, no touch target under 44 px.** Upright at 390×844, every screen shows only the rotate card.
+- **Overtime.** `tests/overtime.test.ts` (19 tests) checks every player has exactly 3 orders on every turn up to 40 for 2–6 players, and that a CORE win in overtime works. In the browser, a real match reached turn 38 (Overtime IV) with 3 order slots.
+- **Results for 2–6 players.** A match for each player count ended in a unanimous draw, and the results screen was checked at 1440×900, 844×390 and 667×320, with no scrolling on the phones.
+
+### Limits and devices not tested
+
+- **iPhone Safari cannot lock the orientation or go fullscreen.** The rotate card is what keeps iPhones in landscape. Safari's bars take space, which is why the layouts are tested down to 320 px tall.
+- **All phone testing was emulated** (Chromium with phone viewports, touch and device pixel ratio 2). **Not tested on real devices:** iPhone (Safari), Android (Chrome, Samsung Internet), iPad, foldables. Notches and home indicators are handled with safe-area insets but were not seen on real hardware.
+- **Performance on low-end phones has not been measured.** The textures add about 0.5 MB, loaded once and cached. The animated sea and flags use CSS only and stop under reduced motion.
+- **Draw results on the fast test server.** That server closes a finished room within seconds, so results there must be read at once; this is the test clock (`TIME_SCALE`), not the game.
+
 ## What was delivered
 
 ### Part A: victory
@@ -91,7 +141,7 @@ Date: 2026-12-10. Branch: `redesign/hex-conquest`, committed locally only. **Not
 | --------------------------------------------- | ------------------------------------------------------------------------ |
 | `npm run typecheck` (client, worker, tooling) | clean                                                                    |
 | `npm run lint`                                | clean                                                                    |
-| `npm test`                                    | **379 / 379 passed** in 9 files                                          |
+| `npm test`                                    | **398 / 398 passed** in 10 files                                         |
 | `npm run e2e` (real WebSockets, 2–6 players)  | **285 / 285 checks passed**                                              |
 | `npm run simulate`                            | 600 matches, 261 CORE wins, earliest turn 8, 0 turns with no legal order |
 
@@ -136,7 +186,7 @@ Fixed during QA:
 ## Known issues and limitations
 
 1. **Stalemate risk.** There is no turn limit. In scripted simulations, 84% of 3-player and 74% of 4-player matches were still undecided at turn 60. Real players can agree a draw. Whether that is enough is a playtest question, recorded as open in DECISIONS.
-2. **iPhone cannot lock orientation or go fullscreen** (Safari limits). The fullscreen button is hidden there, and holding the phone upright shows the rotate card with a usable portrait fallback.
+2. **iPhone cannot lock orientation or go fullscreen** (Safari limits). The fullscreen button is hidden there, and holding the phone upright shows the rotate card (H-40).
 3. **Old tabs after a release.** A player with a `prototype-v1` tab open gets "Invalid message." until they reload. There is no friendly "new version" prompt. Release when no match is in progress.
 4. **Simulation evidence is scripted.** The policies are not human play, and 120 matches per player count is a small sample (see SIMULATION_REPORT, Limitations).
 5. **Mobile performance.** The animated sea, clouds and waterfalls use CSS transforms and opacity only. They have not been profiled on a low-end Android phone. Reduced motion turns all of them off.

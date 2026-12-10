@@ -26,7 +26,7 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { CloudSun, Maximize, Minimize, Scale, Smartphone, Target, Users } from "lucide-react";
+import { CloudSun, Scale, Target, Users } from "lucide-react";
 import { getLayout, orientLayout } from "../../domain/hex/layout.ts";
 import {
   checkOrders,
@@ -48,6 +48,7 @@ import {
 } from "../../domain/conquest/targets.ts";
 import { jointTargetProblem, leadOf } from "../../domain/conquest/pacts.ts";
 import { MISSIONS } from "../../domain/conquest/missions.ts";
+import { matchStage, startsOvertimeBlock, STANDARD_TURNS } from "../../domain/conquest/stage.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import { MissionCard, PactPanel } from "./Diplomacy.tsx";
 import { EventCard } from "./EventCard.tsx";
@@ -58,6 +59,7 @@ import { HexMap, type MapArrow, type MapPin } from "../map/HexMap.tsx";
 import { Avatar } from "../components/Avatar.tsx";
 import { Btn, Modal, Ring } from "../components/ui.tsx";
 import { SoundToggle } from "../components/SoundToggle.tsx";
+import { FullscreenButton } from "../components/OrientationGate.tsx";
 import { useRemaining } from "../lib/clock.ts";
 import { sfx } from "../lib/sfx.ts";
 import {
@@ -131,6 +133,7 @@ export function HexGame({
       : null,
   );
   const docked = wide && panel !== null;
+  const stage = matchStage(m.turn);
   const openPanel = (p: PanelId) => setPanel(p);
   const playRef = useRef<HTMLDivElement>(null);
   const insets = useHudInsets(playRef, panel, docked);
@@ -569,9 +572,30 @@ export function HexGame({
           <span className="brand-mark" aria-hidden="true" />
           <span className="hud-brand__name">CONFLUENCE</span>
         </div>
-        <div className="hud-turn" aria-label={`Turn ${m.turn}`}>
+        <div
+          className={`hud-turn${stage.overtime ? " hud-turn--ot" : ""}`}
+          aria-label={
+            stage.overtime
+              ? `Turn ${m.turn}, overtime ${stage.overtime}, turns ${stage.first} to ${stage.last}`
+              : `Turn ${m.turn} of the ${STANDARD_TURNS}-turn standard match`
+          }
+          title={
+            stage.overtime
+              ? `Overtime ${roman(stage.overtime)}: turns ${roman(stage.first)}–${roman(stage.last)}. The rules don't change.`
+              : `Standard match: turn ${m.turn} of ${STANDARD_TURNS}, then overtime in blocks of 5 until the CORE is won.`
+          }
+        >
           <span className="hud-turn__label">Turn</span>
           <b aria-hidden="true">{roman(m.turn)}</b>
+          {stage.overtime ? (
+            <span className="hud-ot" aria-hidden="true">
+              OT {roman(stage.overtime)}
+            </span>
+          ) : (
+            <span className="hud-turn__of" aria-hidden="true">
+              /{roman(STANDARD_TURNS)}
+            </span>
+          )}
         </div>
         <div className={`play-phase play-phase--${m.phase}`}>
           <Ring
@@ -638,6 +662,7 @@ export function HexGame({
       </header>
 
       {m.draw && <DrawBanner m={m} send={send} />}
+      <OvertimeNotice turn={m.turn} planning={planning} hidden={!!m.draw} />
 
       {(pactPick !== null || draft) && editable && (
         <div className="play-hint hud-hint" role="status">
@@ -875,7 +900,12 @@ export function HexGame({
               <span className="muted">You left this match.</span>
             ) : resolving ? (
               <>
-                <span>Turn {roman(m.turn)} resolved. The next turn starts shortly.</span>
+                <span>
+                  Turn {roman(m.turn)} resolved.{" "}
+                  {startsOvertimeBlock(m.turn + 1)
+                    ? `Overtime ${roman(matchStage(m.turn + 1).overtime)} starts next turn.`
+                    : "The next turn starts shortly."}
+                </span>
                 {panel !== "report" && (
                   <button type="button" className="btn btn--sky btn--sm" onClick={() => openPanel("report")}>
                     <ScrollText size={16} /> Report
@@ -888,8 +918,6 @@ export function HexGame({
           </div>
         )}
       </footer>
-
-      <RotatePrompt />
 
       <Modal open={confirmDraw} label="Propose a draw" onClose={() => setConfirmDraw(false)}>
         <div className="closed-modal">
@@ -1033,77 +1061,40 @@ function DrawBanner({ m, send }: { m: MatchView; send: (c: ClientCommand) => voi
   );
 }
 
-/** Full screen, and on Android a landscape lock while in it (explicit tap only, FINAL LOCK §7). */
-function FullscreenButton() {
-  const [on, setOn] = useState(() => typeof document !== "undefined" && !!document.fullscreenElement);
+/** Announces each overtime block on its first planning phase (turns 21, 26, 31, …). */
+function OvertimeNotice({ turn, planning, hidden }: { turn: number; planning: boolean; hidden: boolean }) {
+  const [closed, setClosed] = useState<number | null>(null);
+  const show = planning && !hidden && startsOvertimeBlock(turn) && closed !== turn;
   useEffect(() => {
-    const f = () => setOn(!!document.fullscreenElement);
-    document.addEventListener("fullscreenchange", f);
-    return () => document.removeEventListener("fullscreenchange", f);
-  }, []);
-  if (typeof document === "undefined" || !document.fullscreenEnabled) return null;
-  const toggle = async () => {
-    try {
-      if (document.fullscreenElement) {
-        await document.exitFullscreen();
-        return;
-      }
-      await document.documentElement.requestFullscreen({ navigationUI: "hide" });
-      const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
-      if (window.matchMedia("(pointer: coarse)").matches) await o.lock?.("landscape").catch(() => {});
-    } catch {
-      /* refused by the browser: stay as we are */
-    }
-  };
+    if (!show) return;
+    const t = window.setTimeout(() => setClosed(turn), 9000);
+    return () => window.clearTimeout(t);
+  }, [show, turn]);
+  const s = matchStage(turn);
   return (
-    <button
-      type="button"
-      className="hud-icon"
-      onClick={() => void toggle()}
-      aria-label={on ? "Exit full screen" : "Full screen"}
-      title={on ? "Exit full screen" : "Full screen"}
-    >
-      {on ? <Minimize size={17} /> : <Maximize size={17} />}
-    </button>
-  );
-}
-
-/**
- * Phones held upright: ask to rotate (iPhone browsers cannot lock orientation). The player may
- * carry on in portrait; that choice is kept for the tab.
- */
-function RotatePrompt() {
-  const [dismissed, setDismissed] = useState(() => {
-    try {
-      return sessionStorage.getItem("confluence.portrait") === "1";
-    } catch {
-      return false;
-    }
-  });
-  if (dismissed) return null;
-  return (
-    <div className="rotate-prompt" role="dialog" aria-label="Rotate your phone">
-      <div className="rotate-prompt__card">
-        <Smartphone className="rotate-prompt__phone" size={56} aria-hidden="true" />
-        <h2>Turn your phone sideways</h2>
-        <p className="muted">
-          CONFLUENCE is made for landscape: the whole map fits and the controls stay out of the way.
-        </p>
-        <Btn
-          className="btn btn--ghost btn--sm"
-          onClick={() => {
-            setDismissed(true);
-            try {
-              sessionStorage.setItem("confluence.portrait", "1");
-            } catch {
-              /* not remembered */
-            }
-          }}
+    <AnimatePresence>
+      {show && (
+        <motion.div
+          className="hud-hint hud-overtime"
+          role="status"
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -12 }}
         >
-          Continue in portrait
-        </Btn>
-      </div>
-    </div>
+          <span className="hud-ot hud-ot--lg">OT {roman(s.overtime)}</span>
+          <span>
+            {s.overtime === 1 ? "The standard 20 turns are over. " : ""}
+            <b>
+              Overtime {roman(s.overtime)}: turns {roman(s.first)}–{roman(s.last)}.
+            </b>{" "}
+            Same rules, three orders each. Only the CORE wins, or a draw everyone accepts.
+          </span>
+          <button type="button" className="hud-hint__x" onClick={() => setClosed(turn)}>
+            OK
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

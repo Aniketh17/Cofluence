@@ -2,6 +2,13 @@
    CONFLUENCE design tokens: premium Roman board game (marble, bronze, gold, turquoise sea)
    ───────────────────────────────────────────────────────────── */
 :root {
+  /* Greek-key (meander) band, gold on transparent, used as a trim on HUD panels. */
+  --meander: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='8' viewBox='0 0 24 8'%3E%3Cpath d='M0 7.5h6V1.5h6v4H9V3.5' fill='none' stroke='%23b8902f' stroke-width='1.2'/%3E%3Cpath d='M12 7.5h6V1.5h6' fill='none' stroke='%23b8902f' stroke-width='1.2'/%3E%3C/svg%3E");
+  --marble:
+    radial-gradient(120% 80% at 15% 0%, rgba(255, 255, 255, 0.9), transparent 60%),
+    linear-gradient(115deg, transparent 40%, rgba(170, 150, 120, 0.08) 46%, transparent 52%),
+    linear-gradient(160deg, transparent 62%, rgba(150, 130, 100, 0.07) 66%, transparent 71%),
+    linear-gradient(180deg, #fffdf7 0%, #f5eedd 100%);
   --font-display: "Outfit Variable", "Outfit", system-ui, sans-serif;
   --font-body: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif;
 
@@ -539,8 +546,8 @@ h2 {
 /* Faction picker (G-11): six banners, each with its emblem. */
 .factions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
 }
 .faction {
   display: grid;
@@ -589,6 +596,6 @@ h2 {
 }
 @media (max-width: 420px) {
   .factions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

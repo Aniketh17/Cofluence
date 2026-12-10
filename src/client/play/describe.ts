@@ -1,5 +1,5 @@
 /** Plain-language names and descriptions for the planning screen and the turn report. */
-import { COLORS } from "../../domain/constants.ts";
+import { faction } from "../../domain/constants.ts";
 import { gateOriginOf, type BoardLayout } from "../../domain/hex/layout.ts";
 import type { Order } from "../../domain/conquest/orders.ts";
 import { FORTIFY_BONUS, fight, type BattleReport } from "../../domain/conquest/resolve.ts";
@@ -11,9 +11,9 @@ import { FACILITY_NAMES } from "../map/TileArt.tsx";
 
 export const seatStyle = (s: Pick<SeatView, "name" | "color" | "emblem">): SeatStyle => ({
   name: s.name,
-  color: COLORS[s.color].hex,
-  deep: COLORS[s.color].deep,
-  soft: COLORS[s.color].soft,
+  color: faction(s.color).hex,
+  deep: faction(s.color).deep,
+  soft: faction(s.color).soft,
   emblem: s.emblem,
 });
 

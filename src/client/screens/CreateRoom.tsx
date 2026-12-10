@@ -44,10 +44,8 @@ export function CreateRoom({ go }: { go: (r: Route, replace?: boolean) => void }
           <ArrowLeft size={16} /> Back
         </button>
         <span className="eyebrow">New private room</span>
-        <h2 className="form-title">Who's leading this faction?</h2>
-        <p className="muted">
-          Choose how other players will see you. Colours and emblems are unique in each room.
-        </p>
+        <h2 className="form-title">Choose your name and zodiac flag</h2>
+        <p className="muted form-intro">Each zodiac flag can be flown by one player per room.</p>
         <IdentityForm value={id} onChange={setId} autoFocus />
         {error && (
           <div className="form-error" role="alert">

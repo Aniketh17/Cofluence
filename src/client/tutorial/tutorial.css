@@ -65,7 +65,8 @@
   margin-top: 14px;
 }
 
-/* Phones held sideways: board and lesson side by side, each scrolling on its own. */
+/* Short landscape screens: board and lesson side by side. Phones (max-height 500px) get the
+   no-scroll layout in styles/phone.css (.tut--phone). */
 @media (orientation: landscape) and (max-height: 560px) {
   .tut {
     gap: 6px;
@@ -98,7 +99,7 @@
   }
   .tut .play-side {
     max-height: 100%;
-    overflow-y: auto;
+    overflow: hidden;
     font-size: 0.88rem;
   }
   .tut-card h2 {

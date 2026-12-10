@@ -12,6 +12,10 @@ import { fadeSlide } from "./components/ui.tsx";
 import { isRoomCode } from "../shared/protocol.ts";
 import { sfx } from "./lib/sfx.ts";
 import { Tutorial } from "./tutorial/Tutorial.tsx";
+import { OrientationGate, usePhonePortrait } from "./components/OrientationGate.tsx";
+// Last, so the landscape-phone layouts override every screen (SPEC §17).
+import "./styles/materials.css";
+import "./styles/phone.css";
 
 // The Board Lab is a development tool (I-09): it is only routed by the dev server, and the
 // production bundle never loads it.
@@ -75,11 +79,12 @@ export function App() {
     setRoute(r);
   }, []);
 
+  const portrait = usePhonePortrait();
   const key = route.name === "room" ? `room-${route.code}` : route.name;
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="app">
+      <div className="app" inert={portrait} aria-hidden={portrait || undefined}>
         <Sky />
         <AnimatePresence mode="wait">
           <motion.div key={key} className="screen" {...fadeSlide}>
@@ -108,6 +113,7 @@ export function App() {
           }}
         />
       </div>
+      <OrientationGate active={portrait} />
     </MotionConfig>
   );
 }

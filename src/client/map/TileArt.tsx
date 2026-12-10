@@ -22,11 +22,14 @@ export const FACILITY_NAMES: Record<FacilityType, string> = {
   transit: "Aqueduct",
 };
 
-const TERRACOTTA = "#c8643b";
-const TERRACOTTA_DARK = "#93432a";
-const STONE = "#e9e2d0";
-const STONE_SIDE = "#c9bfa5";
-const STONE_LINE = "#a79a7a";
+/* Photo materials, defined as patterns in HexMap's MapDefs (CC0 textures, public/textures). */
+const TERRACOTTA = "url(#tex-roof)";
+const TERRACOTTA_DARK = "#6e3320";
+const STONE = "url(#tex-stone-wall)";
+const STONE_SIDE = "url(#tex-stone-wall)";
+const STONE_LINE = "rgba(60,45,25,.45)";
+/** Shade laid over a lit material: the side away from the sun, under eaves. */
+const SHADE = "#1a1206";
 
 /**
  * A small building in the board's oblique view: front face, a lit top and a shaded side.
@@ -58,34 +61,36 @@ function Block({
   const t = y - h;
   const dx = d;
   const dy = -d * 0.55;
+  const sidePath = `M${r} ${y} L${r + dx} ${y + dy} V${t + dy} L${r} ${t} Z`;
+  const ridge = `${x + dx / 2} ${t + dy / 2 - h * 0.45 - 3}`;
   return (
     <g>
-      <path
-        d={`M${r} ${y} L${r + dx} ${y + dy} V${t + dy} L${r} ${t} Z`}
-        fill={side}
-        stroke={STONE_LINE}
-        strokeWidth={0.5}
-      />
-      <rect x={l} y={t} width={w} height={h} fill={wall} stroke={STONE_LINE} strokeWidth={0.5} />
+      {/* contact shadow, cast to the lower right */}
+      <ellipse cx={x + dx * 0.7} cy={y + 0.6} rx={w / 2 + dx * 0.8} ry={2.4} fill="url(#contactShadow)" />
+      <path d={sidePath} fill={side} stroke={STONE_LINE} strokeWidth={0.4} />
+      <path d={sidePath} fill={SHADE} opacity={0.38} />
+      <rect x={l} y={t} width={w} height={h} fill={wall} stroke={STONE_LINE} strokeWidth={0.4} />
+      <rect x={l} y={t} width={w} height={h} fill="url(#wallShade)" />
       {roof ? (
         <>
           <path
-            d={`M${l - 1.5} ${t} L${x + dx / 2} ${t + dy / 2 - h * 0.45 - 3} L${r + 1.5} ${t} Z`}
+            d={`M${l - 1.5} ${t} L${ridge} L${r + 1.5} ${t} Z`}
             fill={roof}
             stroke={roofDark}
-            strokeWidth={0.6}
+            strokeWidth={0.4}
           />
-          <path
-            d={`M${r + 1.5} ${t} L${x + dx / 2} ${t + dy / 2 - h * 0.45 - 3} L${r + dx + 1} ${t + dy} Z`}
-            fill={roofDark}
-          />
+          <path d={`M${l - 1.5} ${t} L${ridge} L${r + 1.5} ${t} Z`} fill="url(#roofLight)" />
+          <path d={`M${r + 1.5} ${t} L${ridge} L${r + dx + 1} ${t + dy} Z`} fill={roof} />
+          <path d={`M${r + 1.5} ${t} L${ridge} L${r + dx + 1} ${t + dy} Z`} fill={SHADE} opacity={0.42} />
+          {/* eave shadow on the wall */}
+          <rect x={l} y={t} width={w} height={1.6} fill={SHADE} opacity={0.3} />
         </>
       ) : (
         <path
           d={`M${l} ${t} L${r} ${t} L${r + dx} ${t + dy} L${l + dx} ${t + dy} Z`}
-          fill="#f6f2e6"
+          fill="url(#tex-marble)"
           stroke={STONE_LINE}
-          strokeWidth={0.5}
+          strokeWidth={0.4}
         />
       )}
     </g>
@@ -95,10 +100,11 @@ function Block({
 function Olive({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <ellipse cx={0} cy={0.5} rx={3.6} ry={1.4} fill="rgba(30,60,20,.25)" />
-      <rect x={-0.6} y={-3.5} width={1.2} height={3.5} fill="#7a5a3a" />
-      <circle cx={0} cy={-5.5} r={3.6} fill="#7d9a52" />
-      <circle cx={-1.2} cy={-6.6} r={1.8} fill="#9db66c" />
+      <ellipse cx={1.6} cy={0.6} rx={4.6} ry={1.5} fill="url(#contactShadow)" />
+      <rect x={-0.6} y={-3.5} width={1.2} height={3.5} fill="#5a4128" />
+      <circle cx={0} cy={-5.5} r={3.6} fill="url(#oliveLeaf)" />
+      <circle cx={-1.4} cy={-6.8} r={2} fill="url(#oliveLeaf)" />
+      <circle cx={1.6} cy={-6.4} r={1.7} fill="url(#oliveLeaf)" />
     </g>
   );
 }
@@ -166,9 +172,10 @@ function Prop({ type }: { type: FacilityType }) {
         <g>
           <Block x={-2} y={5} w={18} h={10} roof={TERRACOTTA} roofDark={TERRACOTTA_DARK} />
           <Block x={8} y={-2} w={4} h={14} d={3} />
-          <circle cx={11} cy={-21} r={3} fill="rgba(180,180,180,0.5)" />
-          <circle cx={14} cy={-26} r={3.8} fill="rgba(200,200,200,0.35)" />
-          <rect x={-6} y={-1} width={6} height={6} rx={1} fill="#f7a23b" opacity={0.85} />
+          <ellipse cx={11} cy={-20} rx={4} ry={3.4} fill="url(#smoke)" />
+          <ellipse cx={14.5} cy={-26} rx={5.6} ry={4.4} fill="url(#smoke)" />
+          <rect x={-5.5} y={-0.5} width={5} height={5} rx={0.8} fill="#2b1a0c" />
+          <rect x={-5} y={0.5} width={4} height={4} rx={0.6} fill="#f09a3a" opacity={0.75} />
         </g>
       );
     case "energy": {
@@ -256,12 +263,12 @@ function Tree({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
   // a round-crowned Mediterranean tree (holm oak / olive), lit from the upper left
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <ellipse cx={1} cy={0} rx={5} ry={1.9} fill="rgba(20,60,30,.28)" />
-      <path d="M-0.6 0 L-0.4 -5 M0.4 -4 L2 -6" stroke="#7a5230" strokeWidth={1.3} strokeLinecap="round" />
-      <circle cx={0} cy={-8} r={5.2} fill="#3f8a3e" />
-      <circle cx={-2.6} cy={-9.5} r={3.4} fill="#5aa64c" />
-      <circle cx={2.2} cy={-10.6} r={3} fill="#4b9a45" />
-      <circle cx={-2.8} cy={-10.6} r={1.5} fill="#8ccc6a" opacity={0.8} />
+      <ellipse cx={2.4} cy={0.4} rx={6} ry={2} fill="url(#contactShadow)" />
+      <path d="M-0.6 0 L-0.4 -5 M0.4 -4 L2 -6" stroke="#4e3520" strokeWidth={1.3} strokeLinecap="round" />
+      <circle cx={0} cy={-8} r={5.2} fill="url(#leaf)" />
+      <circle cx={2.6} cy={-7} r={3.2} fill="url(#leaf)" />
+      <circle cx={-2.6} cy={-9.8} r={3.4} fill="url(#leaf)" />
+      <circle cx={1.8} cy={-11} r={3} fill="url(#leaf)" />
     </g>
   );
 }
@@ -270,14 +277,14 @@ function Tree({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
 function Cypress({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <ellipse cx={1.5} cy={0} rx={3.2} ry={1.3} fill="rgba(20,60,30,.3)" />
-      <path d="M0 -21 C3.6 -14 3.8 -5 2 -0.5 L-2 -0.5 C-3.8 -5 -3.6 -14 0 -21 Z" fill="#245c33" />
-      <path d="M0 -21 C-3.6 -14 -3.8 -5 -2 -0.5 L-0.2 -0.5 C-1 -7 -1.2 -14 0 -21 Z" fill="#3a7d45" />
+      <ellipse cx={3.4} cy={0.2} rx={4.4} ry={1.4} fill="url(#contactShadow)" />
+      <path d="M0 -21 C3.6 -14 3.8 -5 2 -0.5 L-2 -0.5 C-3.8 -5 -3.6 -14 0 -21 Z" fill="url(#cypressLeaf)" />
       <path
-        d="M-1.2 -15 Q0 -16 1 -14 M-1.6 -9 Q0 -10.4 1.6 -8.6"
-        stroke="#1a4826"
-        strokeWidth={0.6}
+        d="M-1.4 -16 Q0 -17 1.2 -15 M-1.9 -11 Q0 -12.4 1.8 -10.4 M-2 -6 Q0 -7.4 2 -5.6"
+        stroke="#0f2a15"
+        strokeWidth={0.5}
         fill="none"
+        opacity={0.55}
       />
     </g>
   );
@@ -286,10 +293,11 @@ function Cypress({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
 function Rock({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>
-      <ellipse cx={0.5} cy={0} rx={6.5} ry={1.8} fill="rgba(40,40,30,.2)" />
-      <path d="M-6 0 L-4.5 -5 L0.5 -7.2 L6 -3.2 L5 0 Z" fill="#d6cfbf" />
-      <path d="M0.5 -7.2 L6 -3.2 L5 0 L1 -1 Z" fill="#a9a08b" />
-      <path d="M-4.5 -5 L0.5 -7.2 L1 -1 L-6 0 Z" fill="#ece6d8" opacity={0.7} />
+      <ellipse cx={2} cy={0.3} rx={7.5} ry={2} fill="url(#contactShadow)" />
+      <path d="M-6 0 L-4.5 -5 L0.5 -7.2 L6 -3.2 L5 0 Z" fill="url(#tex-cliff)" />
+      <path d="M-6 0 L-4.5 -5 L0.5 -7.2 L6 -3.2 L5 0 Z" fill="#efe7d6" opacity={0.35} />
+      <path d="M0.5 -7.2 L6 -3.2 L5 0 L1 -1 Z" fill={SHADE} opacity={0.4} />
+      <path d="M-4.5 -5 L0.5 -7.2 L1 -1 L-6 0 Z" fill="#ffffff" opacity={0.16} />
     </g>
   );
 }
@@ -319,8 +327,16 @@ function Vineyard({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
 function Ruin({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
   const col = (cx: number, h: number) => (
     <g>
-      <rect x={cx - 1.6} y={-h} width={3.2} height={h} fill="#f1ece0" stroke="#b9ae93" strokeWidth={0.5} />
-      <path d={`M${cx - 0.4} ${-h} V0`} stroke="#d7ceb8" strokeWidth={0.6} />
+      <rect
+        x={cx - 1.6}
+        y={-h}
+        width={3.2}
+        height={h}
+        fill="url(#tex-marble)"
+        stroke="#9c9078"
+        strokeWidth={0.4}
+      />
+      <rect x={cx + 0.4} y={-h} width={1.2} height={h} fill={SHADE} opacity={0.28} />
     </g>
   );
   return (
@@ -333,24 +349,6 @@ function Ruin({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
       {col(2.5, 5)}
       {col(7, 3)}
       <ellipse cx={5} cy={1.6} rx={3} ry={1.4} fill="#e8e1cf" stroke="#b9ae93" strokeWidth={0.4} />
-    </g>
-  );
-}
-
-/** Grass tufts: a few short strokes. */
-function Tufts({ seed }: { seed: number }) {
-  return (
-    <g stroke="#5e9e45" strokeWidth={0.9} strokeLinecap="round" opacity={0.75}>
-      {[0, 1, 2, 3, 4, 5].map((i) => {
-        const x = (noise(seed * 13 + i) - 0.5) * HEX * 1.3;
-        const y = (noise(seed * 17 + i) - 0.5) * HEX * 1.1 * SQUASH;
-        return (
-          <path
-            key={i}
-            d={`M${x - 1.6} ${y} L${x - 0.6} ${y - 2.6} M${x} ${y} L${x} ${y - 3.2} M${x + 1.6} ${y} L${x + 0.6} ${y - 2.6}`}
-          />
-        );
-      })}
     </g>
   );
 }
@@ -379,23 +377,24 @@ export const TerrainDetail = memo(function TerrainDetail({
   const ry = Math.sin(ang) * HEX * 0.86 * SQUASH;
   return (
     <g>
-      <Tufts seed={seed} />
       {road && (
         <g>
+          {/* a worn track: packed earth with paler wheel ruts */}
           <path
             d={`M${rx} ${ry} Q${rx * 0.4} ${ry * 0.2 + 3} 0 4`}
-            stroke="#c8ad78"
-            strokeWidth={4.2}
+            stroke="#7d6646"
+            strokeOpacity={0.55}
+            strokeWidth={4.4}
             fill="none"
             strokeLinecap="round"
           />
           <path
             d={`M${rx} ${ry} Q${rx * 0.4} ${ry * 0.2 + 3} 0 4`}
-            stroke="#e3cf9f"
-            strokeWidth={1.6}
+            stroke="#b9a274"
+            strokeOpacity={0.5}
+            strokeWidth={1.8}
             fill="none"
             strokeLinecap="round"
-            strokeDasharray="2 2.4"
           />
         </g>
       )}
@@ -428,22 +427,13 @@ export const TerrainDetail = memo(function TerrainDetail({
               ),
             )}
           {seed % 4 === 1 && <Vineyard x={spots[2]![0] + 2} y={spots[2]![1] + 2} s={0.7} />}
-          {[0, 1, 2].map((i) => (
-            <circle
-              key={`fl${i}`}
-              cx={(noise(seed * 5 + i) - 0.5) * HEX * 1.2}
-              cy={(noise(seed * 11 + i) - 0.5) * HEX * SQUASH}
-              r={0.9}
-              fill={i % 2 ? "#fff3a8" : "#ffffff"}
-            />
-          ))}
         </>
       )}
       {terrain === "shore" && (
         <>
           {seed % 2 === 0 && <Vineyard x={spots[1]![0] - 2} y={spots[1]![1] + 2} s={0.72} />}
-          {pick.slice(0, 3).map(([x, y], i) => (
-            <circle key={i} cx={x} cy={y + 2} r={1.6} fill={i % 2 ? "#ffd37a" : "#ffffff"} opacity={0.9} />
+          {pick.slice(0, 2).map(([x, y], i) => (
+            <Rock key={i} x={x} y={y + 2} s={0.55} />
           ))}
           {seed % 3 === 1 && <Cypress x={spots[4]![0]} y={spots[4]![1] + 3} s={0.75} />}
         </>
@@ -464,10 +454,29 @@ export interface ArtFaction {
 const GOLD = "#c9a23e";
 const GOLD_DARK = "#8a6a1e";
 const GOLD_LIGHT = "#f2d67a";
-const MARBLE = "url(#marble)";
+const MARBLE = "url(#tex-marble-v)";
 const VEIN = "#9aa3ad";
 
-/** A Roman standard: gold pole and crossbar, a hanging cloth with the faction's emblem, tassels. */
+/** Each flag catches the wind at its own moment (a phase from its colour), never in lockstep. */
+const windPhase = (color: string) =>
+  `${-(([...color].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0) % 47) / 10}s`;
+
+/** The zodiac glyph worked in gold thread: a dark under-stitch for depth, then the gold. */
+function GoldGlyph({ f, size }: { f: ArtFaction; size: number }) {
+  return (
+    <>
+      <g transform={`translate(${size * 0.04} ${size * 0.05})`} opacity={0.45}>
+        <EmblemShape emblem={f.emblem} size={size} color="#1a1004" />
+      </g>
+      <EmblemShape emblem={f.emblem} size={size} color="url(#goldThread)" />
+    </>
+  );
+}
+
+/**
+ * A flag on a gilded pole: a hanging cloth in the sign's colour, woven linen with soft folds, the
+ * zodiac glyph embroidered in gold, a fringe of gold tassels. It sways a little in the wind.
+ */
 export function Standard({
   x,
   y,
@@ -485,57 +494,53 @@ export function Standard({
   const cloth = 30 * scale;
   const top = y - h;
   const bar = top + 6 * scale;
+  const shape = `M${x - w / 2} ${bar} H${x + w / 2} V${bar + cloth} L${x + w / 4} ${bar + cloth - 4 * scale} L${x} ${bar + cloth + 2 * scale} L${x - w / 4} ${bar + cloth - 4 * scale} L${x - w / 2} ${bar + cloth} Z`;
   return (
     <g className="standard">
-      <line x1={x} y1={y} x2={x} y2={top} stroke={GOLD_DARK} strokeWidth={3 * scale} />
-      <line x1={x} y1={y} x2={x} y2={top} stroke="#e9c766" strokeWidth={1.4 * scale} />
+      {/* pole: turned bronze, lit from the left */}
+      <rect x={x - 1.5 * scale} y={top} width={3 * scale} height={h} fill="url(#bronzePole)" />
       <circle
         cx={x}
         cy={top - 3 * scale}
         r={3.4 * scale}
-        fill={GOLD_LIGHT}
+        fill="url(#goldMedal)"
         stroke={GOLD_DARK}
-        strokeWidth={0.8}
+        strokeWidth={0.6}
       />
-      <line
-        x1={x - w / 2 - 3}
-        y1={bar}
-        x2={x + w / 2 + 3}
-        y2={bar}
-        stroke={GOLD}
-        strokeWidth={2.4 * scale}
-        strokeLinecap="round"
+      <rect
+        x={x - w / 2 - 3}
+        y={bar - 1.3 * scale}
+        width={w + 6}
+        height={2.6 * scale}
+        rx={1.3 * scale}
+        fill="url(#bronzeBar)"
       />
-      <path
-        d={`M${x - w / 2} ${bar} H${x + w / 2} V${bar + cloth} L${x + w / 4} ${bar + cloth - 5 * scale} L${x} ${bar + cloth + 2 * scale} L${x - w / 4} ${bar + cloth - 5 * scale} L${x - w / 2} ${bar + cloth} Z`}
-        fill={f.color}
-        stroke={f.deep}
-        strokeWidth={1}
-      />
-      {/* fabric folds: soft vertical shading and highlights across the hanging cloth */}
-      <path
-        d={`M${x - w / 2} ${bar} H${x + w / 2} V${bar + cloth} L${x + w / 4} ${bar + cloth - 5 * scale} L${x} ${bar + cloth + 2 * scale} L${x - w / 4} ${bar + cloth - 5 * scale} L${x - w / 2} ${bar + cloth} Z`}
-        fill="url(#clothFolds)"
-      />
-      {[-0.32, 0.12, 0.38].map((k, i) => (
+      <g
+        className="standard__cloth"
+        style={{ transformOrigin: `${x}px ${bar}px`, animationDelay: windPhase(f.color) }}
+      >
+        <path d={shape} fill={f.color} />
+        <path d={shape} fill="url(#tex-linen)" />
+        <path d={shape} fill="url(#clothFolds)" />
+        <path d={shape} fill="none" stroke={f.deep} strokeWidth={0.7} />
+        {/* gold-thread borders */}
         <path
-          key={i}
-          d={`M${x + k * w} ${bar + 2} q${1.4 * scale} ${cloth * 0.45} ${-0.6 * scale} ${cloth * 0.8}`}
-          stroke={i === 1 ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.18)"}
-          strokeWidth={1.1 * scale}
-          fill="none"
+          d={`M${x - w / 2} ${bar + 2.6} H${x + w / 2}`}
+          stroke="url(#goldThread)"
+          strokeWidth={1.4 * scale}
         />
-      ))}
-      <path d={`M${x - w / 2} ${bar + 3} H${x + w / 2}`} stroke="#e7c35a" strokeWidth={1.3 * scale} />
-      <path
-        d={`M${x - w / 2} ${bar + cloth - 1} H${x + w / 2}`}
-        stroke="#e7c35a"
-        strokeWidth={0.9 * scale}
-        opacity={0.8}
-      />
-      <g transform={`translate(${x} ${bar + cloth / 2 + 1})`}>
-        <circle r={11 * scale} fill="url(#goldMedal)" stroke="#7a5a14" strokeWidth={0.7} />
-        <EmblemShape emblem={f.emblem} size={14 * scale} color="#6e4f10" />
+        <g transform={`translate(${x} ${bar + cloth / 2 + 1})`}>
+          <GoldGlyph f={f} size={17 * scale} />
+        </g>
+        {[-0.5, -0.25, 0, 0.25, 0.5].map((k) => (
+          <circle
+            key={k}
+            cx={x + k * w}
+            cy={bar + cloth + (k === 0 ? 3.2 : Math.abs(k) === 0.25 ? -2.4 : 1.2) * scale}
+            r={1.1 * scale}
+            fill="url(#goldMedal)"
+          />
+        ))}
       </g>
     </g>
   );
@@ -565,11 +570,21 @@ export const HomeKeep = memo(function HomeKeep({ f }: { f: ArtFaction }) {
         stroke={VEIN}
         strokeWidth={0.6}
       />
+      <rect x={tx - w / 2} y={ty - hgt} width={w} height={hgt} fill="url(#wallShade)" />
+      <rect x={tx + w / 6} y={ty - hgt} width={w / 3} height={hgt} fill={SHADE} opacity={0.22} />
+      <path
+        d={`M${tx - w / 2 - 1} ${ty - hgt - 3} L${tx} ${ty - hgt - 14} L${tx + w / 2 + 1} ${ty - hgt - 3} Z`}
+        fill={TERRACOTTA}
+      />
       <path
         d={`M${tx - w / 2 - 1} ${ty - hgt - 3} L${tx} ${ty - hgt - 14} L${tx + w / 2 + 1} ${ty - hgt - 3} Z`}
         fill={f.color}
-        stroke={f.deep}
-        strokeWidth={0.8}
+        opacity={0.55}
+      />
+      <path
+        d={`M${tx} ${ty - hgt - 14} L${tx + w / 2 + 1} ${ty - hgt - 3} L${tx} ${ty - hgt - 3} Z`}
+        fill={SHADE}
+        opacity={0.32}
       />
       <circle cx={tx} cy={ty - hgt - 14} r={1.3} fill={GOLD_LIGHT} />
       <rect x={tx - 1.5} y={ty - hgt / 2 - 3} width={3} height={5} rx={1.5} fill="#5c6670" />
@@ -577,11 +592,12 @@ export const HomeKeep = memo(function HomeKeep({ f }: { f: ArtFaction }) {
   );
   return (
     <g className="home-keep" transform="translate(0 2)">
-      <ellipse cx={0} cy={4} rx={28} ry={11} fill="rgba(40,50,30,0.2)" />
+      <ellipse cx={6} cy={6} rx={32} ry={11} fill="url(#contactShadow)" />
       <Standard x={2} y={-20} h={60} f={f} />
       {tower(-19, 2, 24, 10)}
       {tower(19, 2, 24, 10)}
-      <rect x={-15} y={-15} width={30} height={19} fill={MARBLE} stroke={VEIN} strokeWidth={0.8} />
+      <rect x={-15} y={-15} width={30} height={19} fill={MARBLE} stroke={VEIN} strokeWidth={0.6} />
+      <rect x={-15} y={-15} width={30} height={19} fill="url(#wallShade)" />
       <path d="M-12 -15 A12 8 0 0 1 12 -15 Z" fill="#eef1f4" stroke="#b7a165" strokeWidth={1} />
       <rect x={-4} y={-6} width={8} height={10} rx={4} fill="#56606a" />
       {tower(-8, 6, 13, 7)}
@@ -618,12 +634,18 @@ export const GateArch = memo(function GateArch({
   const y = 0;
   return (
     <g className="gate-arch">
-      <ellipse cx={0} cy={y + 4} rx={22} ry={8} fill="rgba(40,50,30,0.18)" />
+      <ellipse cx={6} cy={y + 5} rx={26} ry={8} fill="url(#contactShadow)" />
       <path
         d={`M-16 ${y + 4} V${y - 18} A16 16 0 0 1 16 ${y - 18} V${y + 4} H8 V${y - 14} A8 8 0 0 0 -8 ${y - 14} V${y + 4} Z`}
         fill={MARBLE}
-        stroke="#9ba2aa"
-        strokeWidth={1}
+        stroke="#8f8a7c"
+        strokeWidth={0.7}
+      />
+      {/* the arch's inner faces, in shadow */}
+      <path
+        d={`M8 ${y + 4} V${y - 14} A8 8 0 0 0 -8 ${y - 14} V${y + 4} H-6 V${y - 13} A6 6 0 0 1 6 ${y - 13} V${y + 4} Z`}
+        fill={SHADE}
+        opacity={0.3}
       />
       <path d={`M-18 ${y - 20} A18 18 0 0 1 18 ${y - 20}`} fill="none" stroke={GOLD} strokeWidth={2} />
       {/* engraved plaque: the original region, never changes */}
@@ -631,7 +653,7 @@ export const GateArch = memo(function GateArch({
       <circle cx={0} cy={y - 28} r={6.7} fill={origin ? origin.color : "#7a8594"} />
       {origin ? (
         <g transform={`translate(0 ${y - 28})`}>
-          <EmblemShape emblem={origin.emblem} size={10} color="#fbefc6" />
+          <EmblemShape emblem={origin.emblem} size={10} color="url(#goldThread)" />
         </g>
       ) : (
         <text x={0} y={y - 24.6} textAnchor="middle" className="gate-free">
@@ -641,16 +663,24 @@ export const GateArch = memo(function GateArch({
       {/* the controller's banner: changes the moment the Gate is captured */}
       {controller && (
         <g className="gate-banner raise" key={controller.color}>
-          <line x1={22} y1={y + 2} x2={22} y2={y - 42} stroke={GOLD_DARK} strokeWidth={2.2} />
-          <circle cx={22} cy={y - 43} r={2} fill={GOLD_LIGHT} />
-          <path
-            d={`M22 ${y - 41} h17 v20 l-8.5 -4 l-8.5 4 Z`}
-            fill={controller.color}
-            stroke={controller.deep}
-            strokeWidth={0.8}
-          />
-          <g transform={`translate(30.5 ${y - 32})`}>
-            <EmblemShape emblem={controller.emblem} size={11} color="#f6e3a1" />
+          <rect x={21} y={y - 42} width={2.2} height={44} fill="url(#bronzePole)" />
+          <circle cx={22} cy={y - 43} r={2} fill="url(#goldMedal)" />
+          <g
+            className="standard__cloth"
+            style={{ transformOrigin: `22px ${y - 41}px`, animationDelay: windPhase(controller.color) }}
+          >
+            <path d={`M22 ${y - 41} h17 v20 l-8.5 -4 l-8.5 4 Z`} fill={controller.color} />
+            <path d={`M22 ${y - 41} h17 v20 l-8.5 -4 l-8.5 4 Z`} fill="url(#tex-linen)" />
+            <path d={`M22 ${y - 41} h17 v20 l-8.5 -4 l-8.5 4 Z`} fill="url(#clothFolds)" />
+            <path
+              d={`M22 ${y - 41} h17 v20 l-8.5 -4 l-8.5 4 Z`}
+              fill="none"
+              stroke={controller.deep}
+              strokeWidth={0.6}
+            />
+            <g transform={`translate(30.5 ${y - 32})`}>
+              <GoldGlyph f={controller} size={12} />
+            </g>
           </g>
         </g>
       )}
@@ -680,7 +710,7 @@ export const CoreSpire = memo(function CoreSpire({ holder }: { holder: ArtFactio
   return (
     <g className="core-spire" transform="translate(0 -4)">
       <ellipse cx={0} cy={10} rx={46} ry={19} fill={MARBLE} stroke="#a99a74" strokeWidth={1.2} />
-      <ellipse cx={0} cy={4} rx={38} ry={15} fill="#f6f2e8" stroke={GOLD} strokeWidth={1.4} />
+      <ellipse cx={0} cy={4} rx={38} ry={15} fill="url(#tex-marble)" stroke={GOLD_DARK} strokeWidth={0.8} />
       <ellipse cx={0} cy={4} rx={30} ry={11} fill="none" stroke="#e5dcc4" strokeWidth={1} />
       {cols.map((c) => (
         <rect
@@ -690,12 +720,17 @@ export const CoreSpire = memo(function CoreSpire({ holder }: { holder: ArtFactio
           width={4.4}
           height={34}
           fill={MARBLE}
-          stroke="#a8aeb5"
-          strokeWidth={0.5}
+          stroke="#8f8a7c"
+          strokeWidth={0.4}
         />
       ))}
-      <rect x={-28} y={-35} width={56} height={5.5} fill="#eef0f2" stroke={GOLD} strokeWidth={1} />
-      <path d="M-26 -35 A26 19 0 0 1 26 -35 Z" fill="#f3f4f6" stroke={GOLD} strokeWidth={1.4} />
+      {cols.map((c) => (
+        <rect key={`s${c}`} x={c + 0.6} y={-30} width={1.6} height={34} fill={SHADE} opacity={0.25} />
+      ))}
+      <rect x={-28} y={-35} width={56} height={5.5} fill={MARBLE} stroke={GOLD_DARK} strokeWidth={0.6} />
+      <rect x={-28} y={-30} width={56} height={1.8} fill="#1a1206" opacity={0.3} />
+      <path d="M-26 -35 A26 19 0 0 1 26 -35 Z" fill={MARBLE} stroke={GOLD_DARK} strokeWidth={0.8} />
+      <path d="M-26 -35 A26 19 0 0 1 26 -35 Z" fill="url(#domeShade)" />
       <circle cx={0} cy={-64} r={18} fill="url(#coreGlow)" className="pulse" />
       <path d="M0 -82 L9 -64 L0 -48 L-9 -64 Z" fill="#5fd4ff" stroke="#e9fbff" strokeWidth={1.2} />
       <path d="M0 -82 L9 -64 L0 -64 Z" fill="#b4efff" />

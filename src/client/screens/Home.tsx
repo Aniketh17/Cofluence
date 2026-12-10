@@ -11,13 +11,15 @@ import { SoundToggle } from "../components/SoundToggle.tsx";
 import { ROOM_CODE_ALPHABET } from "../../shared/protocol.ts";
 import type { Route } from "../App.tsx";
 import { sfx } from "../lib/sfx.ts";
+import { useAutoFit } from "../lib/useAutoFit.ts";
+import { usePhoneLandscape } from "../components/OrientationGate.tsx";
 
 const DEMO_LAYOUT = getLayout(4);
 const DEMO_SEATS: SeatStyle[] = [
-  seatStyle({ name: "Aquilae", color: "aquilae", emblem: "eagle" }),
-  seatStyle({ name: "Tritones", color: "tritones", emblem: "trident" }),
-  seatStyle({ name: "Serpentes", color: "serpentes", emblem: "serpent" }),
-  seatStyle({ name: "Leones", color: "leones", emblem: "lion" }),
+  seatStyle({ name: "Aries", color: "aries", emblem: "aries" }),
+  seatStyle({ name: "Aquarius", color: "aquarius", emblem: "aquarius" }),
+  seatStyle({ name: "Taurus", color: "taurus", emblem: "taurus" }),
+  seatStyle({ name: "Leo", color: "leo", emblem: "leo" }),
 ];
 
 /** Attract mode: each faction's territory spreads outward from its Home Base, then the loop restarts. */
@@ -37,6 +39,8 @@ function demoFrame(step: number): Territory[] {
 export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => void }) {
   const [tick, setTick] = useState(0);
   const [code, setCode] = useState("");
+  // a phone held sideways never scrolls: the title and tagline shrink a little if they must
+  const fitCopy = useAutoFit<HTMLElement>(usePhoneLandscape(), 0.72);
   const territories = useMemo(() => demoFrame(tick), [tick]);
 
   useEffect(() => {
@@ -70,7 +74,7 @@ export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => v
       </header>
 
       <main className="home-grid">
-        <section className="home-copy">
+        <section ref={fitCopy} className="home-copy">
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
@@ -143,7 +147,7 @@ export function Home({ go, onHowTo }: { go: (r: Route) => void; onHowTo: () => v
               <Users size={18} /> Private rooms: share a code or link
             </li>
             <li>
-              <Zap size={18} /> 30-second turns, no turn limit: take and hold the CORE to win
+              <Zap size={18} /> 30-second turns, a 20-turn match, then overtime: take and hold the CORE to win
             </li>
             <li>
               <ShieldCheck size={18} /> No accounts, nothing stored

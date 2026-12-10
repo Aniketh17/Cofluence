@@ -2,7 +2,7 @@
 
 **This is the single canonical specification.** Where it conflicts with GDD v2.2, the old nine-node rules, or `docs/archive/`, this document wins.
 
-**Final Gameplay and Experience Lock (2026-12-10, H-31 to H-38).** There is no turn limit and no Influence: a match ends only by a CORE victory, a forfeit, a unanimous draw, or everyone leaving (§14). The CORE is entered through a captured Gate (Contested Gates, §9), the Joint Strike is now the Pincer (§10), and events run in cycles (§12).
+**Final Gameplay and Experience Lock (2026-12-10, H-31 to H-38).** There is no turn limit and no Influence: a match ends only by a CORE victory, a forfeit, a unanimous draw, or everyone leaving (§14). Turns 1–20 are the standard match, then overtime runs in labelled blocks of five turns with the same rules (§14.1, H-39). The CORE is entered through a captured Gate (Contested Gates, §9), the Joint Strike is now the Pincer (§10), and events run in cycles (§12).
 
 - **Tagline:** Trust is temporary. Territory is power.
 - **Promise:** Build your territory. Defend your empire. Conquer the CORE.
@@ -335,6 +335,13 @@ Every mission can be completed at every player count; tests prove each one on al
   - A vote nobody finishes expires when the planning phase ends, and the match continues.
   - After a declined or expired proposal, the proposer may not propose again for 3 turns (`DRAW_COOLDOWN_TURNS`). Other players may.
   - Only one vote is open at a time. If the proposer leaves, the vote is cancelled; if someone else leaves, the remaining players' votes decide.
+
+### 14.1 Match duration and overtime (H-39)
+
+- **Turns 1–20 are the standard match.** The top bar shows "I / XX" to "XX / XX".
+- **If nobody has won by the end of turn 20, overtime begins**, in blocks of five turns: Overtime I is turns 21–25, Overtime II turns 26–30, and so on, without end. The top bar shows the turn, the block and its range, and each block opens with a short announcement.
+- **Overtime is a label only.** Every rule is unchanged: three orders a turn, the same commands, events, PACTs, growth, missions and the CORE Hold. The only win is still the CORE (or a forfeit); draws and leaving work as before. Nothing about overtime is stored; it is worked out from the turn number (`src/domain/conquest/stage.ts`).
+
 - **Results** show: how the match ended; for a CORE win, the victor, their faction and Gate, how they qualified (territories, Gate, route), the capture turn and the Hold ring; the final board with the winning route; every player's statistics (for information only, never a ranking that decides anything); and a timeline of the match's key moments.
 
 ## 15. Tutorial — LOCKED
@@ -350,7 +357,8 @@ Every mission can be completed at every player count; tests prove each one on al
 ## 16. Visual direction — LOCKED
 
 - **Style:** bright and premium. Turquoise water, lush green floating islands in a 2.5D view, white and light-grey modern facilities, and restrained orange accents. Never dark or militaristic.
-- **Artwork:** vector art drawn in code for now, kept modular so supplied raster art (WebP or AVIF) can replace any piece.
+- **Artwork:** the board and buildings are drawn in code and painted with real photographic materials (H-42): CC0 photo textures for grass, meadow, cliffs, shore, marble, sandstone walls, clay roof tiles and linen, plus a sea, sky and limestone baked in-house. Faction colours are kept as dyes on these materials. Textures live in `public/textures/` (credits in its README).
+- **Flags (H-41):** every player flies one of the **twelve zodiac signs** (Aries to Pisces), each with its own colour and a gold-thread glyph. A sign can be taken by one player per room. Flags are cosmetic only. Player names are free text as before.
 - **References:**
   - The floating-island reference (in the repository) sets the environment.
   - The hex-board reference will be added by the owner.
@@ -360,5 +368,6 @@ Every mission can be completed at every player count; tests prove each one on al
 
 - **The map is the screen.** It fills the viewport on every device; the interface floats over it as a HUD: a top bar (turn, timer, event, locks, draw, fullscreen, sound, leave), a command bar (three Roman-numbered slots, the four commands, Lock), and tabbed panels (Report, Event, PACTs, CORE, Mission, Players).
 - **Desktop** (at least 1100 × 560): panels dock beside the map, which fits into the space left.
-- **Phones are landscape-first:** compact bars, panels slide over the map and close with ✕ or Esc; a fullscreen button, which also locks the orientation to landscape on Android. Held upright, a phone shows a "turn your phone sideways" card with a usable portrait fallback (iPhone Safari cannot lock orientation).
+- **Phones are landscape-only (H-40):** every screen (home, create and join, lobby, tutorial, How to Play, rules, match and results) is laid out for a phone held sideways and fits the screen with **no vertical or horizontal scrolling**; long texts are split into pages and scale down to fit. Touch targets are at least 44 px. Panels slide over the map and close with ✕ or Esc; a fullscreen button also locks the orientation to landscape on Android.
+- **Held upright, a phone shows only a "turn your phone sideways" card** (`OrientationGate`). The app stays mounted underneath, so a match, its orders and the connection survive rotation. iPhone Safari cannot lock the orientation, so the card is what keeps the layout landscape there. Tablets and desktop windows are never blocked.
 - **Camera:** the map opens on Fit (the whole board), and the player's zoom and pan are remembered for that room in the browser session. The Fit button always returns to the whole board.

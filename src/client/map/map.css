@@ -21,23 +21,6 @@
     repeating-radial-gradient(circle at 40% 60%, rgba(255, 255, 255, 0.07) 0 2px, transparent 2px 22px),
     linear-gradient(170deg, #8ee6ec 0%, #3fc7d4 45%, #1ea3bf 100%);
 }
-.hexmap__water::after {
-  content: "";
-  position: absolute;
-  inset: -50%;
-  background: repeating-linear-gradient(
-    115deg,
-    rgba(255, 255, 255, 0) 0 38px,
-    rgba(255, 255, 255, 0.09) 38px 41px,
-    rgba(255, 255, 255, 0) 41px 80px
-  );
-  animation: water-drift 24s linear infinite;
-}
-@keyframes water-drift {
-  to {
-    transform: translate(80px, 30px);
-  }
-}
 .hexmap__svg {
   position: absolute;
   inset: 0;
@@ -144,8 +127,9 @@
   letter-spacing: 0.04em;
   fill: #ffffff;
 }
+/* the ribbon's outline breathes; its fill stays solid so the word is always readable */
 .hexmap .gate-mark--open rect {
-  animation: lit-fill 1.6s ease-in-out infinite;
+  animation: lit-pulse 1.6s ease-in-out infinite;
 }
 .hexmap .pulse {
   animation: core-pulse 2.4s ease-in-out infinite;
@@ -242,13 +226,45 @@
   border-color: rgba(184, 144, 47, 0.55);
 }
 
-/* ─── the sea: depth, distant islands, clouds (screen space) ─── */
+/* ─── the sea: a sunlit surface, depth, haze, distant coast, clouds (screen space) ───
+   water.webp and water-glint.webp are baked in-house (SVG lighting on tileable noise). */
 .hexmap__water {
   background:
-    radial-gradient(ellipse 70% 45% at 50% 52%, rgba(160, 240, 240, 0.55), transparent 70%),
-    radial-gradient(ellipse at 18% 12%, rgba(255, 250, 225, 0.55), transparent 45%),
-    radial-gradient(ellipse at 85% 95%, rgba(8, 70, 110, 0.45), transparent 60%),
-    linear-gradient(178deg, #9fe3ea 0%, #4cc2d2 30%, #1f97b6 70%, #136f95 100%);
+    /* sunlit shallows around the island, deeper water towards the edges */
+    radial-gradient(ellipse 62% 50% at 50% 54%, rgba(70, 190, 196, 0.5), rgba(70, 190, 196, 0) 70%),
+    radial-gradient(ellipse 120% 90% at 50% 50%, rgba(0, 0, 0, 0) 55%, rgba(2, 22, 38, 0.5) 100%),
+    /* haze towards the horizon */
+    linear-gradient(180deg, rgba(196, 226, 232, 0.32) 0%, rgba(196, 226, 232, 0) 22%),
+    url(/textures/water.webp) 0 0 / 280px 280px repeat,
+    #0f5f80;
+}
+.hexmap__water::after {
+  content: "";
+  position: absolute;
+  inset: -420px 0 0 -420px;
+  background: url(/textures/water-glint.webp) 0 0 / 420px 420px repeat;
+  mix-blend-mode: screen;
+  opacity: 0.28;
+  animation: water-drift 70s linear infinite;
+  will-change: transform;
+}
+@keyframes water-drift {
+  to {
+    transform: translate(420px, 420px);
+  }
+}
+.hexmap .sea__shallows {
+  animation: shallows 9s ease-in-out infinite alternate;
+}
+@keyframes shallows {
+  to {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hexmap .sea__shallows {
+    animation: none;
+  }
 }
 /* far coastlines and hills on the horizon, hazy with distance */
 .hexmap__water::before {
@@ -349,6 +365,27 @@
   .hexmap .sea__crests,
   .hexmap .sea__glint,
   .hexmap .waterfall__stream {
+    animation: none;
+  }
+}
+
+/* flags move in the wind: a slow sway and ripple, each at its own phase (TileArt windPhase) */
+.hexmap .standard__cloth {
+  animation: cloth-wind 4.7s ease-in-out infinite alternate;
+}
+@keyframes cloth-wind {
+  0% {
+    transform: skewY(-2deg) scaleX(0.98);
+  }
+  50% {
+    transform: skewY(1.5deg) scaleX(1);
+  }
+  100% {
+    transform: skewY(-0.5deg) scaleX(0.96);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hexmap .standard__cloth {
     animation: none;
   }
 }

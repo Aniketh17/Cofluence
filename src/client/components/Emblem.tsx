@@ -5,26 +5,32 @@ import { EMBLEMS } from "./emblems.ts";
 export { EMBLEMS };
 
 export const EMBLEM_NAMES: Record<EmblemId, string> = {
-  eagle: "Eagle",
-  sun: "Sun",
-  serpent: "Serpent",
-  trident: "Trident",
-  lion: "Lion",
-  owl: "Owl",
+  aries: "Aries",
+  taurus: "Taurus",
+  gemini: "Gemini",
+  cancer: "Cancer",
+  leo: "Leo",
+  virgo: "Virgo",
+  libra: "Libra",
+  scorpio: "Scorpio",
+  sagittarius: "Sagittarius",
+  capricorn: "Capricorn",
+  aquarius: "Aquarius",
+  pisces: "Pisces",
 };
 
-/** The emblem's parts as SVG elements in a 24×24 frame. */
+/** The glyph's parts as SVG elements in a 24×24 frame. */
 function Parts({ emblem, color }: { emblem: EmblemId; color: string }) {
-  const e = EMBLEMS[emblem] ?? EMBLEMS.eagle;
+  const e = EMBLEMS[emblem] ?? EMBLEMS.aries;
   return (
     <>
-      <path d={e.fill} fill={color} fillRule="evenodd" />
+      {e.fill && <path d={e.fill} fill={color} fillRule="evenodd" />}
       {e.stroke && (
         <path
           d={e.stroke}
           fill="none"
           stroke={color}
-          strokeWidth={1.9}
+          strokeWidth={2.1}
           strokeLinecap="round"
           strokeLinejoin="round"
         />

@@ -241,7 +241,7 @@ export function buildLessons(): Lesson[] {
   add({
     id: "done",
     title: "Ready to play",
-    task: "One more thing: at the start of a match you choose one of two secret missions, worth +3 troops on your Home Base once completed. There is no turn limit: the match goes on until someone holds the CORE for 3 turns.",
+    task: "One more thing: at the start of a match you choose one of two secret missions, worth +3 troops on your Home Base once completed. A match is 20 turns, then overtime in blocks of 5 with the same rules, until someone holds the CORE for 3 turns.",
     board: cb,
     turn: CORE_OPENS_TURN,
     command: null,

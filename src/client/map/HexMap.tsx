@@ -559,9 +559,143 @@ function writeCam(key: string | undefined, v: { cx: number; cy: number; z: numbe
   }
 }
 
+/** Photo materials (CC0, Poly Haven; the sea is baked in-house): see public/textures/README.md. */
+const TEX = "/textures/";
+const VARIANTS = [0, 1, 2, 3] as const;
+/**
+ * One photo texture as an SVG pattern in board space. Ground textures lie in the board plane, so
+ * they are foreshortened like the board (SQUASH); four turned and shifted variants per texture
+ * keep neighbouring tiles from repeating.
+ */
+function TexPattern({
+  id,
+  file,
+  size,
+  flat = true,
+  v = 0,
+}: {
+  id: string;
+  file: string;
+  size: number;
+  flat?: boolean;
+  v?: number;
+}) {
+  const turn = v * 90;
+  const shift = v * size * 0.37;
+  return (
+    <pattern
+      id={id}
+      patternUnits="userSpaceOnUse"
+      width={size}
+      height={size}
+      patternTransform={`${flat ? `scale(1 ${SQUASH}) ` : ""}translate(${shift} ${shift * 0.6}) rotate(${turn} ${size / 2} ${size / 2})`}
+    >
+      <image href={TEX + file} width={size} height={size} preserveAspectRatio="none" />
+    </pattern>
+  );
+}
+
 function MapDefs() {
   return (
     <defs>
+      {VARIANTS.map((v) => (
+        <g key={v}>
+          <TexPattern id={`tex-grass-${v}`} file="grass.webp" size={150} v={v} />
+          <TexPattern id={`tex-meadow-${v}`} file="meadow.webp" size={120} v={v} />
+          <TexPattern id={`tex-shore-${v}`} file="shore.webp" size={130} v={v} />
+        </g>
+      ))}
+      <TexPattern id="tex-marble" file="marble.webp" size={110} />
+      <TexPattern id="tex-cliff" file="cliff.webp" size={70} flat={false} />
+      <TexPattern id="tex-stone-shade" file="stone-shade.webp" size={34} />
+      <TexPattern id="tex-stone-wall" file="stonewall.webp" size={46} flat={false} />
+      <TexPattern id="tex-linen" file="linen-shade.webp" size={22} flat={false} />
+      <TexPattern id="tex-roof" file="roof.webp" size={26} flat={false} />
+      {/* depth on a cliff face: lit at the lip, in shadow under the overhang */}
+      <linearGradient id="cliffShade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#000" stopOpacity="0" />
+        <stop offset="1" stopColor="#1a0f05" stopOpacity="0.45" />
+      </linearGradient>
+      <linearGradient id="underShade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#1a0f05" stopOpacity="0.35" />
+        <stop offset="1" stopColor="#0c0702" stopOpacity="0.8" />
+      </linearGradient>
+      <TexPattern id="tex-marble-v" file="marble.webp" size={44} flat={false} />
+      {/* shadows cast on the ground, lit materials, foliage, cloth and metal */}
+      <radialGradient id="contactShadow">
+        <stop offset="0" stopColor="#0d0a04" stopOpacity="0.42" />
+        <stop offset="1" stopColor="#0d0a04" stopOpacity="0" />
+      </radialGradient>
+      <linearGradient id="wallShade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#fff6df" stopOpacity="0.12" />
+        <stop offset="0.65" stopColor="#000" stopOpacity="0" />
+        <stop offset="1" stopColor="#2a1a08" stopOpacity="0.32" />
+      </linearGradient>
+      <linearGradient id="roofLight" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#fff1d8" stopOpacity="0.22" />
+        <stop offset="1" stopColor="#000" stopOpacity="0.12" />
+      </linearGradient>
+      <radialGradient id="leaf" cx="0.36" cy="0.3" r="0.75">
+        <stop offset="0" stopColor="#8fb764" />
+        <stop offset="0.45" stopColor="#4d7f38" />
+        <stop offset="1" stopColor="#1c3a1a" />
+      </radialGradient>
+      <radialGradient id="oliveLeaf" cx="0.36" cy="0.3" r="0.75">
+        <stop offset="0" stopColor="#b3c08e" />
+        <stop offset="0.5" stopColor="#6f8150" />
+        <stop offset="1" stopColor="#2f3b22" />
+      </radialGradient>
+      <linearGradient id="cypressLeaf" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#4c7c3f" />
+        <stop offset="0.45" stopColor="#2a5530" />
+        <stop offset="1" stopColor="#0f2a17" />
+      </linearGradient>
+      <linearGradient id="goldThread" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#fff2b8" />
+        <stop offset="0.35" stopColor="#e2b94a" />
+        <stop offset="0.7" stopColor="#a87a1c" />
+        <stop offset="1" stopColor="#f0d27a" />
+      </linearGradient>
+      <linearGradient id="bronzePole" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stopColor="#fbe7a6" />
+        <stop offset="0.45" stopColor="#b98a2c" />
+        <stop offset="1" stopColor="#5a3f10" />
+      </linearGradient>
+      <linearGradient id="bronzeBar" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stopColor="#fbe7a6" />
+        <stop offset="0.5" stopColor="#c99a36" />
+        <stop offset="1" stopColor="#6b4c14" />
+      </linearGradient>
+      <TexPattern id="tex-water" file="water.webp" size={160} />
+      <radialGradient id="moatFade">
+        <stop offset="0.5" stopColor="#fff" />
+        <stop offset="1" stopColor="#000" />
+      </radialGradient>
+      <radialGradient id="bronzeRim" cx="0.35" cy="0.3" r="0.8">
+        <stop offset="0" stopColor="#fff3c4" />
+        <stop offset="0.45" stopColor="#d4a640" />
+        <stop offset="1" stopColor="#6b4c14" />
+      </radialGradient>
+      {/* glassy enamel: a highlight upper left, depth lower right */}
+      <radialGradient id="enamel" cx="0.32" cy="0.26" r="0.85">
+        <stop offset="0" stopColor="#ffffff" stopOpacity="0.45" />
+        <stop offset="0.35" stopColor="#ffffff" stopOpacity="0.06" />
+        <stop offset="1" stopColor="#000000" stopOpacity="0.38" />
+      </radialGradient>
+      <radialGradient id="domeShade" cx="0.34" cy="0.25" r="0.9">
+        <stop offset="0" stopColor="#ffffff" stopOpacity="0.35" />
+        <stop offset="0.6" stopColor="#000" stopOpacity="0" />
+        <stop offset="1" stopColor="#2a1a08" stopOpacity="0.38" />
+      </radialGradient>
+      <radialGradient id="smoke">
+        <stop offset="0" stopColor="#e8e6e0" stopOpacity="0.55" />
+        <stop offset="1" stopColor="#e8e6e0" stopOpacity="0" />
+      </radialGradient>
+      {/* soft contact shadow where the meadow meets the outer band */}
+      <radialGradient id="tileAO" cx="0.5" cy="0.5" r="0.5">
+        <stop offset="0.72" stopColor="#000" stopOpacity="0" />
+        <stop offset="1" stopColor="#0b1a05" stopOpacity="0.28" />
+      </radialGradient>
       <filter id="mapBlur" x="-20%" y="-20%" width="140%" height="140%">
         <feGaussianBlur stdDeviation="7" />
       </filter>
@@ -599,11 +733,11 @@ function MapDefs() {
         <stop offset="1" stopColor="#9a7420" />
       </radialGradient>
       {/* sunlight from the upper left across each tile's surface */}
-      <radialGradient id="tileLight" cx="0.3" cy="0.2" r="0.9">
-        <stop offset="0" stopColor="#fffbe8" stopOpacity="0.34" />
-        <stop offset="0.55" stopColor="#fffbe8" stopOpacity="0" />
-        <stop offset="1" stopColor="#13311d" stopOpacity="0.14" />
-      </radialGradient>
+      <linearGradient id="tileLight" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stopColor="#fff6d8" stopOpacity="0.14" />
+        <stop offset="0.5" stopColor="#fff6d8" stopOpacity="0" />
+        <stop offset="1" stopColor="#0e1d08" stopOpacity="0.16" />
+      </linearGradient>
       {/* fine grass texture, tiled across the land */}
       <pattern id="grassTex" width="14" height="9" patternUnits="userSpaceOnUse">
         <path
@@ -667,61 +801,21 @@ const Sea = memo(function Sea({
   bounds: { x0: number; x1: number; y0: number; y1: number };
   motion: boolean;
 }) {
-  const w = bounds.x1 - bounds.x0;
-  const h = bounds.y1 - bounds.y0;
-  const crests = Array.from({ length: 90 }, (_, i) => {
-    const x = bounds.x0 - w * 0.6 + noise(i * 7 + 1) * w * 2.2;
-    const y = bounds.y0 - h * 0.5 + noise(i * 13 + 5) * h * 2;
-    const s = 6 + noise(i * 3 + 2) * 12;
-    return { x, y, s };
-  });
-  const glints = Array.from({ length: 22 }, (_, i) => ({
-    x: bounds.x0 - w * 0.3 + noise(i * 29 + 3) * w * 1.6,
-    y: bounds.y0 - h * 0.2 + noise(i * 31 + 9) * h * 1.4,
-    d: (noise(i * 5) * 3).toFixed(2),
-  }));
+  void bounds;
   return (
     <g className="sea" pointerEvents="none">
-      {/* light shallows and foam where the islands meet the water */}
-      <g opacity={0.5} filter="url(#mapBlur)">
+      {/* turquoise shallows over sand where the islands meet the sea */}
+      <g opacity={0.55} filter="url(#mapBlur)" className={motion ? "sea__shallows" : undefined}>
         {layout.tiles.map((t) => {
           const [cx, cy] = centers[t.id]!;
           return (
             <polygon
               key={t.id}
-              points={pts(corners(cx, cy + DEPTH + 34, HEX * (t.kind === "core" ? 1.45 : 1.3)))}
-              fill="#bff3f5"
+              points={pts(corners(cx, cy + DEPTH + 30, HEX * (t.kind === "core" ? 1.4 : 1.26)))}
+              fill="#5fd0c8"
             />
           );
         })}
-      </g>
-      <g className={motion ? "sea__crests" : undefined}>
-        {crests.map((c, i) => (
-          <path
-            key={i}
-            d={`M${c.x} ${c.y} q${c.s / 2} ${-c.s / 4} ${c.s} 0 q${c.s / 2} ${-c.s / 4} ${c.s} 0`}
-            stroke="#ffffff"
-            strokeOpacity={0.34}
-            strokeWidth={1.3}
-            fill="none"
-            strokeLinecap="round"
-          />
-        ))}
-      </g>
-      <g>
-        {glints.map((g, i) => (
-          <ellipse
-            key={i}
-            cx={g.x}
-            cy={g.y}
-            rx={3.2}
-            ry={0.9}
-            fill="#ffffff"
-            className={motion ? "sea__glint" : undefined}
-            style={motion ? { animationDelay: `${g.d}s` } : undefined}
-            opacity={0.6}
-          />
-        ))}
       </g>
     </g>
   );
@@ -743,7 +837,24 @@ const Bridges = memo(function Bridges({
   const core = centers[layout.coreId]!;
   return (
     <g className="bridges">
-      <ellipse cx={core[0]} cy={core[1] + 8} rx={HEX * 2.4} ry={HEX * 2.4 * SQUASH} fill="url(#moat)" />
+      <mask
+        id="moatMask"
+        maskUnits="userSpaceOnUse"
+        x={core[0] - HEX * 3}
+        y={core[1] - HEX * 3}
+        width={HEX * 6}
+        height={HEX * 6}
+      >
+        <ellipse cx={core[0]} cy={core[1] + 8} rx={HEX * 2.4} ry={HEX * 2.4 * SQUASH} fill="url(#moatFade)" />
+      </mask>
+      <ellipse
+        cx={core[0]}
+        cy={core[1] + 8}
+        rx={HEX * 2.4}
+        ry={HEX * 2.4 * SQUASH}
+        fill="url(#tex-water)"
+        mask="url(#moatMask)"
+      />
       {layout.gates.map((g) => {
         const gate = centers[g]!;
         const a = lerp(gate, core, 0.3);
@@ -768,13 +879,13 @@ const Bridges = memo(function Bridges({
               <path
                 key={i}
                 d={`M${x - 6} ${y + 4} V${y + 18} H${x - 3} A3 3 0 0 1 ${x + 3} ${y + 18} H${x + 6} V${y + 4} Z`}
-                fill="#b9a77d"
-                stroke="#8f7f5c"
+                fill="url(#tex-stone-wall)"
+                stroke="#6f6248"
                 strokeWidth={0.6}
               />
             ))}
             <polygon points={pts(deck.map(([x, y]) => [x, y + 5] as Pt))} fill="#9c8f74" />
-            <polygon points={pts(deck)} fill="#efe6d2" stroke="#b9a77d" strokeWidth={1} />
+            <polygon points={pts(deck)} fill="url(#tex-marble)" stroke="#8f7f5c" strokeWidth={1} />
             <line
               x1={deck[0]![0]}
               y1={deck[0]![1] - 2}
@@ -831,7 +942,16 @@ const HexTile = memo(function HexTile(p: TileProps) {
   const inner = corners(0, 0, size * INNER);
   const seed = Math.abs(tile.hex.q * 31 + tile.hex.r * 17 + 7);
 
-  const rim = seat ? seat.color : isCore ? "#f1ece0" : tile.kind === "gate" ? "#e8e2cf" : "#6fb552";
+  const v = seed % 4;
+  const ground =
+    tile.terrain === "shore"
+      ? `url(#tex-shore-${v})`
+      : tile.terrain === "grove"
+        ? `url(#tex-meadow-${v})`
+        : `url(#tex-grass-${v})`;
+  const paved = isCore || tile.kind === "gate";
+  /* the outer band: the owner's dyed stone, or the open meadow (marble round Gates and the CORE) */
+  const rim = seat ? seat.color : paved ? "url(#tex-marble)" : ground;
   const open = isCore ? [true, true, true] : p.frontOpen;
 
   return (
@@ -868,32 +988,40 @@ const HexTile = memo(function HexTile(p: TileProps) {
                 [b[0], b[1] + DEPTH],
                 [mid[0] + (noise(seed * 3 + e) - 0.5) * 8, mid[1] + hang],
               ])}
-              fill="url(#rockUnder)"
-              opacity={0.95}
+              fill="url(#tex-cliff)"
+            />
+            <polygon
+              points={pts([
+                [a[0], a[1] + DEPTH],
+                [b[0], b[1] + DEPTH],
+                [mid[0] + (noise(seed * 3 + e) - 0.5) * 8, mid[1] + hang],
+              ])}
+              fill="url(#underShade)"
+            />
+            {/* the rock face, lit from the upper left: the left-facing face is in shade */}
+            <polygon
+              points={pts([a, b, [b[0], b[1] + DEPTH], [a[0], a[1] + DEPTH]])}
+              fill="url(#tex-cliff)"
             />
             <polygon
               points={pts([a, b, [b[0], b[1] + DEPTH], [a[0], a[1] + DEPTH]])}
-              fill="url(#cliff)"
-              style={{ filter: e === 2 ? "brightness(1.08)" : e === 0 ? "brightness(0.9)" : undefined }}
+              fill="url(#cliffShade)"
             />
-            {/* stone strata across the cliff face */}
+            {e !== 2 && (
+              <polygon
+                points={pts([a, b, [b[0], b[1] + DEPTH], [a[0], a[1] + DEPTH]])}
+                fill="#140b03"
+                opacity={e === 0 ? 0.3 : 0.14}
+              />
+            )}
+            {/* turf over the lip */}
+            <polygon points={pts([a, b, [b[0], b[1] + 2.4], [a[0], a[1] + 2.4]])} fill="#47642a" />
             <path
-              d={`M${a[0]} ${a[1] + DEPTH * 0.42} L${b[0]} ${b[1] + DEPTH * 0.42} M${a[0]} ${a[1] + DEPTH * 0.74} L${b[0]} ${b[1] + DEPTH * 0.74}`}
-              stroke="rgba(90,55,25,.35)"
-              strokeWidth={0.9}
-            />
-            <path
-              d={`M${lerp(a, b, 0.3)[0]} ${lerp(a, b, 0.3)[1] + DEPTH * 0.42} v${DEPTH * 0.32} M${lerp(a, b, 0.7)[0]} ${lerp(a, b, 0.7)[1] + DEPTH * 0.74} v${DEPTH * 0.26}`}
-              stroke="rgba(90,55,25,.25)"
-              strokeWidth={0.7}
-            />
-            <polygon points={pts([a, b, [b[0], b[1] + 3], [a[0], a[1] + 3]])} fill="#5aa94a" />
-            {/* grass hanging over the lip */}
-            <path
-              d={`M${a[0]} ${a[1] + 2.5} Q${mid[0]} ${mid[1] + 6} ${b[0]} ${b[1] + 2.5}`}
-              stroke="#4c9a3f"
-              strokeWidth={2}
+              d={`M${a[0]} ${a[1] + 2} Q${mid[0]} ${mid[1] + 4.6} ${b[0]} ${b[1] + 2}`}
+              stroke="#3a5422"
+              strokeWidth={1.4}
               fill="none"
+              opacity={0.8}
             />
             {tile.kind === "land" && e === 1 && seed % 5 === 0 && (
               <g className="waterfall">
@@ -918,15 +1046,18 @@ const HexTile = memo(function HexTile(p: TileProps) {
       })}
 
       {/* territory surface: outer band carries ownership, inner hex carries the terrain */}
-      <polygon points={pts(top)} fill={rim} stroke="rgba(20,70,40,.28)" strokeWidth={1} />
+      <polygon points={pts(top)} fill={rim} stroke="rgba(30,22,10,.32)" strokeWidth={0.8} />
+      {seat && <polygon points={pts(top)} fill="url(#tex-stone-shade)" />}
       <polygon
         points={pts(inner)}
-        fill={isCore ? "#f6f2e8" : tile.kind === "gate" ? "#ece6d3" : `url(#terrain-${tile.terrain})`}
-        stroke={seat ? shade(seat.color, -0.25) : "rgba(30,90,40,.18)"}
-        strokeWidth={seat ? 1.2 : 0.8}
+        fill={paved ? "url(#tex-marble)" : ground}
+        stroke={seat ? shade(seat.color, -0.35) : "rgba(30,40,15,.25)"}
+        strokeWidth={seat ? 1.2 : 0.6}
       />
-      {tile.kind === "land" && <polygon points={pts(inner)} fill="url(#grassTex)" opacity={0.55} />}
-      {seat && !isCore && <polygon points={pts(inner)} fill={seat.color} opacity={0.12} />}
+      {/* a light wash of the terrain's character (highland drier) */}
+      {!paved && tile.terrain === "highland" && <polygon points={pts(inner)} fill="#d8cf8a" opacity={0.22} />}
+      {seat && !isCore && <polygon points={pts(inner)} fill={seat.color} opacity={0.1} />}
+      <polygon points={pts(inner)} fill="url(#tileAO)" />
       <polygon points={pts(top)} fill="url(#tileLight)" />
       {p.regionStyle && <polygon points={pts(inner)} fill={p.regionStyle.color} opacity={0.2} />}
 
@@ -996,7 +1127,7 @@ const HexTile = memo(function HexTile(p: TileProps) {
   );
 });
 
-const NEUTRAL_ART = { color: "#b8c4d6", deep: "#6b7a99", emblem: "eagle" as EmblemId };
+const NEUTRAL_ART = { color: "#b8c4d6", deep: "#6b7a99", emblem: "aries" as EmblemId };
 
 function Arrow({
   from,
@@ -1100,15 +1231,22 @@ function Banner({ seat }: { seat: SeatStyle }) {
   return (
     <g transform={`translate(${x} ${y})`}>
       <g className="banner raise">
-        <line x1={0} y1={0} x2={0} y2={-26} stroke="#ffffff" strokeWidth={1.6} strokeLinecap="round" />
-        <path
-          d="M0 -26 L15 -23 L13 -18.5 L15 -14 L0 -14 Z"
-          fill={seat.color}
-          stroke={seat.deep}
-          strokeWidth={0.8}
-        />
-        <g transform="translate(7.76 -20.04)">
-          <EmblemShape emblem={seat.emblem} size={9.1} color="#ffffff" />
+        <ellipse cx={2.4} cy={0.4} rx={3.6} ry={1.2} fill="url(#contactShadow)" />
+        <rect x={-0.9} y={-27} width={1.8} height={27} fill="url(#bronzePole)" />
+        <circle cx={0} cy={-27.4} r={1.4} fill="url(#goldMedal)" />
+        <g className="standard__cloth" style={{ transformOrigin: "0px -26px" }}>
+          <path d="M0 -26 L15 -23 L13 -18.5 L15 -14 L0 -14 Z" fill={seat.color} />
+          <path d="M0 -26 L15 -23 L13 -18.5 L15 -14 L0 -14 Z" fill="url(#tex-linen)" />
+          <path d="M0 -26 L15 -23 L13 -18.5 L15 -14 L0 -14 Z" fill="url(#clothFolds)" />
+          <path
+            d="M0 -26 L15 -23 L13 -18.5 L15 -14 L0 -14 Z"
+            fill="none"
+            stroke={seat.deep}
+            strokeWidth={0.5}
+          />
+          <g transform="translate(6.9 -19.8)">
+            <EmblemShape emblem={seat.emblem} size={8.4} color="url(#goldThread)" />
+          </g>
         </g>
       </g>
     </g>
@@ -1131,8 +1269,11 @@ function TroopBadge({
   const fill = seat ? seat.color : neutralCore ? "#6b7a99" : "#8a98b5";
   return (
     <g transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} className="troops">
-      <circle r={11} fill="#f2d67a" stroke="#8a6a1e" strokeWidth={0.8} />
+      <ellipse cx={1.4} cy={2.6} rx={11.4} ry={10.4} fill="#0d0a04" opacity={0.32} />
+      <circle r={11} fill="url(#bronzeRim)" stroke="#5a3f10" strokeWidth={0.6} />
       <circle r={8.8} fill={fill} />
+      <circle r={8.8} fill="url(#enamel)" />
+      <circle r={8.8} fill="none" stroke="#2a1a05" strokeOpacity={0.35} strokeWidth={0.8} />
       <text y={3.6} textAnchor="middle" className="troops__n">
         {troops}
       </text>

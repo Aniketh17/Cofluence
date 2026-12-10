@@ -1,0 +1,938 @@
+/* ─────────────────────────────────────────────────────────────
+   Phones held sideways (SPEC §17, H-40). Every screen is exactly one viewport: nothing scrolls,
+   horizontally or vertically, and every control is at least 44 px. Long content is paged or tabbed
+   instead of scrolled. Phones held upright never see these screens (OrientationGate).
+   Loaded last (App.tsx), so these rules win over the desktop ones.
+   ───────────────────────────────────────────────────────────── */
+@media (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --ph-l: max(12px, env(safe-area-inset-left));
+    --ph-r: max(12px, env(safe-area-inset-right));
+    --ph-b: max(8px, env(safe-area-inset-bottom));
+    --ph-t: max(6px, env(safe-area-inset-top));
+  }
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  #root,
+  .app,
+  .screen {
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* text inputs at 16 px, so iPhone Safari never zooms the page on focus */
+  .input,
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+
+  /* ── shared top bar ── */
+  .topbar {
+    padding: var(--ph-t) var(--ph-r) 4px var(--ph-l);
+    gap: 10px;
+  }
+  .topbar .brand {
+    font-size: 15px;
+  }
+  .topbar .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* ── Home ── */
+  .home {
+    height: 100dvh;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .home .home-grid {
+    min-height: 0;
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: stretch;
+    gap: 14px;
+    padding: 0 var(--ph-r) var(--ph-b) var(--ph-l);
+  }
+  .home .home-copy {
+    min-height: 0;
+    overflow: hidden;
+    align-content: center;
+    gap: clamp(6px, 2.2dvh, 12px);
+  }
+  .home .home-copy > div:first-child {
+    display: grid;
+    gap: 2px;
+  }
+  .home .title {
+    font-size: calc(var(--fit, 1) * clamp(26px, min(10cqi, 11dvh), 46px));
+  }
+  .home .tagline {
+    font-size: calc(var(--fit, 1) * clamp(12px, 3.8dvh, 15px));
+    line-height: 1.35;
+  }
+  .home .home-actions {
+    gap: 8px;
+  }
+  .home .btn--lg {
+    min-height: 44px;
+    padding: 6px 18px;
+    font-size: 15px;
+  }
+  .home .join-inline {
+    padding: 3px;
+  }
+  .home .join-inline .btn {
+    min-height: 40px;
+    padding: 6px 14px;
+  }
+  .home .code-input--inline {
+    width: 120px;
+    padding: 6px 10px;
+  }
+  .home .home-learn {
+    justify-content: flex-start;
+    gap: 8px;
+  }
+  .home .home-learn .btn {
+    min-height: 44px;
+    padding: 6px 14px;
+    font-size: 14px;
+  }
+  .home .home-points {
+    display: none;
+  }
+  .home .home-board {
+    height: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+    width: 100%;
+    align-self: stretch;
+  }
+  /* map controls in one row at the bottom right, fully inside the map */
+  .hexmap__controls {
+    flex-direction: row;
+    right: 8px;
+    bottom: 8px;
+    gap: 6px;
+  }
+
+  /* ── Create and Join: who you are on the left, the six factions on the right ── */
+  .centered {
+    min-height: 0;
+    height: 100dvh;
+    padding: var(--ph-t) var(--ph-r) var(--ph-b) var(--ph-l);
+    place-items: center;
+  }
+  .card-form {
+    width: min(880px, 100%);
+    max-height: 100%;
+    padding: 10px 18px 12px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    grid-template-rows: repeat(10, auto) 1fr;
+    column-gap: 22px;
+    row-gap: 0;
+    align-content: start;
+    overflow: hidden;
+  }
+  .card-form > * {
+    grid-column: 1;
+    margin: 0 0 6px;
+  }
+  .card-form .identity {
+    display: contents;
+  }
+  .card-form .identity__main {
+    grid-column: 1;
+    display: grid;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .card-form .field--factions {
+    grid-column: 2;
+    grid-row: 1 / span 11;
+    align-self: center;
+    margin: 0;
+  }
+  .card-form .back-link {
+    min-height: 44px;
+    margin: -6px 0 -4px;
+    justify-self: start;
+  }
+  .card-form .eyebrow {
+    font-size: 10px;
+  }
+  .card-form .form-title {
+    font-size: 18px;
+    margin: 0 0 6px;
+  }
+  .card-form .form-intro {
+    display: none;
+  }
+  .card-form > p.muted {
+    font-size: 13px;
+  }
+  .identity-preview {
+    padding: 6px 10px;
+    gap: 10px;
+  }
+  .identity-preview > :first-child {
+    zoom: 0.58;
+  }
+  .identity-name {
+    font-size: 17px;
+  }
+  .identity .field label {
+    font-size: 11px;
+  }
+  .identity .input {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+  .field--factions .muted.tiny {
+    font-size: 11px;
+  }
+  .factions {
+    gap: 6px;
+  }
+  .faction {
+    min-height: 0;
+    padding: 6px 4px 5px;
+  }
+  .faction__flag {
+    width: 28px;
+    height: 32px;
+  }
+  .faction__flag svg {
+    width: 18px;
+    height: 18px;
+  }
+  .faction__name {
+    font-size: 0.8rem;
+  }
+  .faction__motto {
+    display: none;
+  }
+  .factions {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .room-code-big {
+    gap: 5px;
+    margin: 0;
+    justify-content: flex-start;
+  }
+  .room-code-big span {
+    width: 32px;
+    height: 40px;
+    font-size: 21px;
+    border-radius: 9px;
+  }
+  .card-form .btn--lg {
+    min-height: 46px;
+    padding: 8px 16px;
+    font-size: 16px;
+  }
+  .card-form .loading-row {
+    font-size: 14px;
+  }
+
+  /* ── Lobby: invite on the left, players and Start on the right ── */
+  .lobby {
+    height: 100dvh;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .lobby .lobby-grid {
+    height: 100%;
+    min-height: 0;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: 10px;
+    padding: 0 var(--ph-r) var(--ph-b) var(--ph-l);
+    align-items: stretch;
+  }
+  .lobby-invite {
+    min-height: 0;
+    padding: 10px 12px;
+    gap: 6px;
+    align-content: center;
+    overflow: hidden;
+  }
+  .lobby-invite .eyebrow {
+    font-size: 10px;
+  }
+  .lobby-invite .room-code-big {
+    justify-content: center;
+  }
+  .invite-actions .btn {
+    min-height: 44px;
+  }
+  .lobby-invite {
+    font-size: calc(var(--fit, 1) * 11.5px);
+  }
+  .lobby-invite > p.muted.tiny {
+    font-size: 1em;
+    margin: 0;
+  }
+  .lobby-invite .config {
+    margin: 0;
+    gap: 2px;
+  }
+  .lobby-invite .config p {
+    font-size: 1em;
+    line-height: 1.3;
+    margin: 0;
+  }
+  .lobby-players {
+    min-height: 0;
+    padding: 8px 12px;
+    gap: 6px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    overflow: hidden;
+  }
+  .lobby-players-head h2 {
+    font-size: 16px;
+  }
+  .lobby .slots {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    align-content: start;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .lobby .slot {
+    min-width: 0;
+    min-height: 44px;
+    padding: 3px 8px;
+    gap: 8px;
+  }
+  .lobby .slot > :first-child {
+    zoom: 0.72;
+  }
+  .lobby .slot-name {
+    font-size: 13px;
+  }
+  .lobby .slot-status .pill {
+    font-size: 10px;
+    padding: 1px 6px;
+  }
+  .lobby .slot--empty {
+    font-size: 13px;
+  }
+  .lobby .slot-empty-icon {
+    width: 30px;
+    height: 30px;
+  }
+  .lobby .slot-name {
+    flex: 1;
+    min-width: 0;
+  }
+  .lobby .slot-name strong {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lobby .slot-status {
+    flex-wrap: nowrap;
+    overflow: hidden;
+  }
+  /* reconnecting: the icon alone (the avatar is dimmed too) */
+  .lobby .slot-status .pill--orange {
+    font-size: 0;
+    padding: 2px 6px;
+  }
+  .invite-actions {
+    gap: 6px;
+  }
+  .invite-actions .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 6px 8px;
+    font-size: 1.12em;
+    white-space: nowrap;
+  }
+  .lobby-cta {
+    margin: 0;
+    gap: 2px;
+  }
+  .lobby-cta .btn--lg {
+    min-height: 44px;
+    padding: 6px 14px;
+    font-size: 15px;
+  }
+  .lobby-cta .cta-hint {
+    font-size: 11px;
+  }
+
+  /* ── Modals fit the screen; How to Play is a full screen like the tutorial ── */
+  .modal-backdrop {
+    padding: 8px var(--ph-r) var(--ph-b) var(--ph-l);
+  }
+  .modal {
+    max-height: calc(100dvh - 16px);
+    padding: 16px 18px;
+  }
+  .modal-backdrop:has(.onboarding),
+  .modal-backdrop:has(.rules) {
+    padding: 0;
+  }
+  .modal:has(.onboarding),
+  .modal:has(.rules) {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    padding: var(--ph-t) var(--ph-r) var(--ph-b) var(--ph-l);
+    overflow: hidden;
+    background:
+      radial-gradient(120% 80% at 85% 0%, rgba(255, 255, 255, 0.85), transparent 60%),
+      linear-gradient(180deg, #fffdf7, #f3ead6);
+  }
+  .modal:has(.onboarding) .modal-close,
+  .modal:has(.rules) .modal-close {
+    top: max(6px, env(safe-area-inset-top));
+    right: var(--ph-r);
+    width: 44px;
+    height: 44px;
+  }
+  /* How to Play laid out like the tutorial: the island on the left (lit for each slide), the
+     lesson card on the right with Back / Next at its foot. The card's text fits via --fit. */
+  .onboarding {
+    height: 100%;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 47vw);
+    gap: 10px;
+    align-items: stretch;
+  }
+  .ob-art {
+    min-height: 0;
+    height: 100%;
+    padding: 0;
+    border-radius: 18px;
+    border: 1px solid rgba(184, 144, 47, 0.45);
+    box-shadow: 0 10px 28px -14px rgba(40, 25, 5, 0.45);
+  }
+  .ob-art > div {
+    height: 100%;
+    width: 100%;
+  }
+  .ob-map {
+    position: relative;
+    height: 100%;
+  }
+  .ob-map .hexmap {
+    height: 100%;
+  }
+  .ob-badges {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    display: flex;
+    gap: 6px;
+    pointer-events: none;
+  }
+  .ob-badges span {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.92);
+    color: var(--sky-700);
+    box-shadow: var(--shadow-sm);
+  }
+  .ob-text {
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45em;
+    padding: 10px 14px 10px;
+    overflow: hidden;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-sm);
+    font-size: calc(var(--fit, 1) * clamp(12.5px, 4.1dvh, 15px));
+  }
+  .ob-text > .eyebrow {
+    min-height: 30px;
+    padding-right: 48px; /* the close button sits in this corner */
+    display: flex;
+    align-items: center;
+    font-size: 0.72em;
+  }
+  .ob-text h2 {
+    font-size: 1.4em;
+    margin: 0 0 0.3em;
+  }
+  .ob-text p {
+    margin: 0;
+    font-size: 1em;
+    line-height: 1.4;
+  }
+  .ob-dots {
+    display: none; /* the eyebrow says n / 6; Back and Next move */
+  }
+  .ob-text .ob-nav {
+    margin-top: auto;
+    flex-wrap: nowrap;
+  }
+  .ob-nav .btn {
+    min-height: 44px;
+    padding: 6px 16px;
+  }
+  .ob-links {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 14px;
+    row-gap: 0;
+    justify-content: space-between;
+  }
+  .ob-text .link-btn {
+    min-height: 44px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  /* rules: one section per page, laid out in columns across the width */
+  .rules--paged {
+    height: 100%;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px;
+    padding-right: 48px;
+  }
+  .rules-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+  }
+  .rules-head h2 {
+    margin: 0;
+    font-size: 17px;
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rules-head .back-link {
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .rules-head .btn--sm {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+  }
+  .rules-page {
+    min-height: 0;
+    overflow: hidden;
+    columns: 2;
+    column-gap: 26px;
+    font-size: calc(var(--fit, 1) * clamp(12px, 3.8dvh, 14px));
+    line-height: 1.38;
+    padding: 10px 14px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid var(--glass-border);
+  }
+  .rules-page .rules-events > div {
+    display: block;
+  }
+  .rules-page .rules-events dt {
+    font-weight: 800;
+  }
+  .rules-page ul,
+  .rules-page ol {
+    margin: 0;
+    padding-left: 18px;
+  }
+  .rules-page li {
+    break-inside: avoid;
+    margin-bottom: 4px;
+  }
+  .rules-page .rules-events {
+    margin: 0;
+  }
+  .rules-page .rules-events > div {
+    break-inside: avoid;
+    margin-bottom: 4px;
+  }
+  .rules-page dd {
+    margin: 0;
+  }
+
+  /* ── Results: the outcome on the left, details in tabs on the right ── */
+  .results.results--phone {
+    height: 100dvh;
+    padding: var(--ph-t) var(--ph-r) var(--ph-b) var(--ph-l);
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 12px;
+    max-width: none;
+  }
+  .results-side {
+    min-height: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .results--phone .results-hero {
+    padding: 0;
+    gap: 2px;
+    align-content: center;
+    min-height: 0;
+  }
+  .results--phone .results-hero .eyebrow {
+    font-size: 10px;
+  }
+  .results--phone .results-hero .winner-avatars {
+    margin: 8px 0 0;
+    transform: none;
+    height: auto;
+  }
+  .results--phone .winner-avatar > :last-child {
+    zoom: 0.5;
+  }
+  .results--phone .winner-crown {
+    top: -18px;
+    width: 22px;
+    height: 22px;
+  }
+  .results--phone .results-hero h1 {
+    font-size: clamp(20px, 7dvh, 30px);
+  }
+  .results--phone .results-faction {
+    margin: 0;
+    font-size: 12px;
+  }
+  .results--phone .core-why {
+    font-size: clamp(11px, 3.4dvh, 13px);
+    padding: 6px 10px;
+    margin: 2px 0;
+    line-height: 1.35;
+  }
+  .results--phone .results-hero > .muted {
+    font-size: 12px;
+    margin: 0;
+  }
+  .results-side__rematch .rematch {
+    gap: 4px;
+  }
+  .results-side__rematch .rematch h2 {
+    font-size: 15px;
+    margin: 0;
+  }
+  .results-side__rematch .rematch .muted.tiny {
+    font-size: 10.5px;
+    line-height: 1.25;
+    margin: 0;
+  }
+  .results-side__rematch .btn {
+    min-height: 44px;
+    padding: 6px 12px;
+    font-size: 14px;
+  }
+  .results-side__rematch .row-gap {
+    flex-wrap: nowrap;
+    justify-content: stretch;
+  }
+  .results-side__rematch .row-gap .btn {
+    flex: 1;
+  }
+  .results-side__rematch .rematch-head {
+    gap: 8px;
+  }
+  .results-side__rematch .rematch-head > :last-child {
+    zoom: 0.7;
+  }
+  .results-main {
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    padding: 6px;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .results-tabs {
+    display: flex;
+    gap: 4px;
+  }
+  .results-tabs button {
+    flex: 1;
+    min-height: 44px;
+    padding: 0 6px;
+    border-radius: 12px;
+    border: 1px solid rgba(184, 144, 47, 0.4);
+    background: rgba(255, 255, 255, 0.6);
+    font: 700 12.5px var(--font-display);
+    color: var(--ink-700);
+  }
+  .results-tabs button.on {
+    background: linear-gradient(180deg, #e6c870, #b38a2a);
+    color: #fffaf0;
+    border-color: transparent;
+  }
+  .results-tabpanel {
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+  }
+  .results-tabpanel > div {
+    height: 100%;
+    min-height: 0;
+  }
+  .results--phone .results-board {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .results--phone .results-board .hexmap {
+    height: 100%;
+  }
+  .results--phone .results-board .muted.tiny {
+    margin: 2px 0 0;
+    font-size: 10.5px;
+  }
+  .results--phone .core-steps {
+    margin: 0;
+    gap: 4px;
+  }
+  .results--phone .core-steps li {
+    padding: 5px 8px;
+    font-size: 13px;
+  }
+  .results--phone .results-rank > .muted.tiny {
+    margin: 0 0 4px;
+    font-size: 10.5px;
+  }
+  .results--phone .results-rank ol {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin: 0;
+  }
+  .results--phone .results-rank li {
+    padding: 4px 6px;
+    gap: 6px;
+    font-size: 11.5px;
+  }
+  .results--phone .results-rank li > :nth-child(2) {
+    zoom: 0.7;
+  }
+  .results--phone .results-timeline {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .results--phone .timeline {
+    max-height: none;
+    overflow: hidden;
+    align-content: start;
+  }
+  .results--phone .timeline li {
+    padding: 3px 6px;
+    font-size: 12.5px;
+  }
+  .pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .pager .btn {
+    min-height: 44px;
+  }
+
+  /* ── Tutorial: board on the left, the lesson card on the right; no top bar. Exit and the
+     progress share the card's bottom row with Back / Next. The lesson text fits via --fit. ── */
+  .tut.tut--phone {
+    height: 100dvh;
+    min-height: 0;
+    gap: 0;
+    padding: var(--ph-t) var(--ph-r) var(--ph-b) var(--ph-l);
+  }
+  .tut.tut--phone .play-body.tut-body {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 47vw);
+    gap: 10px;
+  }
+  .tut.tut--phone .play-map {
+    height: 100%;
+    min-height: 0;
+  }
+  .tut.tut--phone .play-side {
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .tut.tut--phone .tut-card {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px 8px;
+  }
+  .tut--phone .tut-content {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4em;
+    font-size: calc(var(--fit, 1) * clamp(12.5px, 4dvh, 15px));
+  }
+  .tut--phone .tut-content > *,
+  .tut--phone .tut-content p {
+    margin: 0;
+  }
+  .tut--phone .tut-content .eyebrow {
+    font-size: 0.72em;
+  }
+  .tut--phone .tut-content h2 {
+    font-size: 1.3em;
+    margin: 0;
+  }
+  .tut--phone .tut-content p,
+  .tut--phone .tut-content li {
+    line-height: 1.38;
+  }
+  .tut--phone .tut-content .small,
+  .tut--phone .tut-content .tut-example {
+    font-size: 0.92em;
+  }
+  /* the Pincer is explained in the lesson text right above: the long repeat is desktop-only */
+  .tut--phone .pact-offer > p.small {
+    display: none;
+  }
+  .tut--phone .tut-content .btn {
+    min-height: 44px;
+    align-self: flex-start;
+  }
+  .tut--phone .tut-hold {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .tut--phone .commands {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+    margin: 0;
+  }
+  .tut--phone .cmd {
+    min-height: 44px;
+    flex-direction: column;
+    gap: 1px;
+    padding: 3px 2px;
+    font-size: 11px;
+    letter-spacing: 0;
+  }
+  .tut--phone .cmd svg {
+    width: 16px;
+    height: 16px;
+  }
+  .tut.tut--phone .ob-nav {
+    margin: 8px 0 0;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .tut--phone .ob-nav .btn {
+    min-height: 44px;
+    padding: 6px 14px;
+  }
+  .tut--phone .ob-nav .tut-exit {
+    width: 44px;
+    padding: 0;
+    flex: none;
+  }
+  .tut--phone .ob-nav .btn {
+    flex: none;
+    white-space: nowrap;
+  }
+  /* Back as an arrow only (its accessible name stays "Back") */
+  .tut--phone .ob-nav .btn--ghost:not(.tut-exit) {
+    font-size: 0;
+    width: 44px;
+    padding: 0;
+  }
+  .tut--phone .ob-nav .tut-progress {
+    flex: 1 1 0;
+    min-width: 0;
+    justify-content: center;
+    gap: 3px;
+  }
+  .tut--phone .tut-progress i {
+    width: 7px;
+  }
+
+  /* ── small fixes ── */
+  .home .code-input--inline {
+    width: 136px;
+    letter-spacing: 0.08em;
+  }
+  .room-code-big span {
+    height: 44px;
+  }
+  .lobby .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  /* ── the shortest phones (iPhone SE in Safari with its bars, ~320 px) ── */
+  @media (max-height: 340px) {
+    .home .home-copy .eyebrow {
+      display: none;
+    }
+    .home .home-copy {
+      gap: 6px;
+    }
+    .home .tagline {
+      font-size: 12px;
+    }
+    .card-form > p.muted {
+      display: none;
+    }
+    .card-form .room-code-big span {
+      height: 36px;
+      font-size: 18px;
+    }
+    .card-form .identity-preview {
+      padding: 3px 10px;
+    }
+    .lobby-players {
+      padding: 6px 12px;
+      gap: 4px;
+    }
+    .lobby .slots {
+      gap: 4px;
+    }
+    .lobby .slot {
+      padding: 1px 8px;
+    }
+  }
+
+  /* ── connection and notices ── */
+  .reconnect-bar {
+    top: var(--ph-t);
+    max-width: calc(100% - 120px);
+    font-size: 13px;
+  }
+  .toast-stack {
+    top: calc(var(--ph-t) + 52px);
+    width: min(400px, calc(100vw - 140px));
+  }
+}

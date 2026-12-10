@@ -1,0 +1,145 @@
+/* ─────────────────────────────────────────────────────────────
+   Real materials for the interface (decision H-42): a baked sky behind every screen, pale
+   limestone panels, burnished bronze and verdigris-copper buttons, stone controls. The board's
+   materials live in map/HexMap.tsx (MapDefs). Textures: public/textures (README.md there).
+   Loaded after the other styles and before phone.css (App.tsx).
+   ───────────────────────────────────────────────────────────── */
+
+/* the sky: baked sunlit cumulus, a warm haze at the horizon */
+.sky {
+  background:
+    linear-gradient(180deg, rgba(246, 241, 228, 0) 55%, rgba(241, 236, 224, 0.7) 100%),
+    url(/textures/sky.webp) center top / cover no-repeat,
+    #7fb4df;
+}
+.sky::after,
+.mote {
+  display: none; /* the dotted sparkle and floating squares read as decoration, not sky */
+}
+.cloud {
+  opacity: 0.28;
+}
+
+/* limestone: every panel, card and dialog is a slab of pale, fine-grained stone */
+:root {
+  --glass: rgba(251, 247, 238, 0.88);
+  --glass-strong: rgba(252, 249, 242, 0.95);
+  --glass-border: rgba(140, 108, 58, 0.38);
+  --stone-face:
+    linear-gradient(180deg, rgba(255, 253, 247, 0.8), rgba(244, 237, 222, 0.86)),
+    url(/textures/limestone.webp) 0 0 / 384px 384px;
+  /* the HUD's polished marble: the same stone, honed brighter */
+  --marble:
+    radial-gradient(120% 80% at 15% 0%, rgba(255, 255, 255, 0.55), transparent 60%),
+    linear-gradient(180deg, rgba(255, 253, 247, 0.78), rgba(243, 235, 218, 0.86)),
+    url(/textures/limestone.webp) 0 0 / 384px 384px, #f5eedd;
+  --stone-edge: inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 -2px 0 rgba(110, 82, 36, 0.1);
+}
+.panel,
+.modal {
+  background: var(--stone-face);
+  box-shadow: var(--stone-edge), var(--shadow);
+}
+.panel--solid {
+  background:
+    linear-gradient(180deg, rgba(255, 254, 250, 0.88), rgba(247, 241, 228, 0.92)),
+    url(/textures/limestone.webp) 0 0 / 384px 384px;
+}
+
+/* buttons: metal and stone, lit from above */
+.btn {
+  --bg: linear-gradient(180deg, #fdfaf2, #ebe3d0);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -2px 0 rgba(110, 82, 36, 0.12),
+    0 6px 14px -8px rgba(60, 40, 10, 0.5),
+    0 0 0 1px rgba(140, 108, 58, 0.32);
+}
+.btn:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -2px 0 rgba(110, 82, 36, 0.12),
+    0 12px 20px -10px rgba(60, 40, 10, 0.55),
+    0 0 0 1px rgba(140, 108, 58, 0.4);
+}
+/* burnished bronze, with a bright band where the light catches the curve */
+.btn--primary {
+  --bg: linear-gradient(180deg, #f6dc8e 0%, #d9a945 38%, #b9852a 55%, #cf9d3e 100%);
+  --fg: #2a1904;
+  text-shadow: 0 1px 0 rgba(255, 240, 200, 0.6);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 220, 0.9),
+    inset 0 -3px 0 rgba(90, 58, 10, 0.3),
+    0 10px 22px -10px rgba(120, 78, 10, 0.75),
+    0 0 0 1px rgba(110, 74, 16, 0.55);
+}
+.btn--primary:hover:not(:disabled) {
+  filter: brightness(1.05);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 220, 0.9),
+    inset 0 -3px 0 rgba(90, 58, 10, 0.3),
+    0 16px 26px -12px rgba(120, 78, 10, 0.8),
+    0 0 0 1px rgba(110, 74, 16, 0.6);
+}
+/* copper gone to verdigris, like old bronze by the sea */
+.btn--sky {
+  --bg: linear-gradient(180deg, #7fbcae 0%, #3f8e80 45%, #2d7366 58%, #3d8a7c 100%);
+  --fg: #fff;
+  text-shadow: 0 1px 0 rgba(10, 50, 40, 0.5);
+  box-shadow:
+    inset 0 1px 0 rgba(220, 255, 245, 0.55),
+    inset 0 -3px 0 rgba(10, 50, 40, 0.3),
+    0 10px 22px -10px rgba(20, 80, 70, 0.75),
+    0 0 0 1px rgba(20, 70, 60, 0.5);
+}
+.btn--ghost {
+  --bg: linear-gradient(180deg, rgba(255, 253, 247, 0.92), rgba(240, 232, 216, 0.92));
+}
+.btn--green {
+  --bg: linear-gradient(180deg, #8fc77a 0%, #4f9a44 50%, #3d8434 58%, #4f9645 100%);
+}
+.icon-btn {
+  background:
+    linear-gradient(180deg, rgba(255, 253, 247, 0.92), rgba(238, 230, 213, 0.92)),
+    url(/textures/limestone.webp) 0 0 / 384px 384px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 4px 10px -6px rgba(60, 40, 10, 0.45),
+    0 0 0 1px rgba(140, 108, 58, 0.32);
+}
+.icon-btn:hover {
+  background: linear-gradient(180deg, #fffdf8, #f1e9d8);
+}
+.icon-btn--active {
+  background: linear-gradient(180deg, #7fbcae, #2d7366);
+  color: #fff;
+}
+
+/* the zodiac flag picker: each flag is dyed linen with the glyph in gold thread */
+.faction__flag {
+  background:
+    url(/textures/linen-shade.webp) 0 0 / 22px 22px,
+    linear-gradient(170deg, rgba(255, 255, 255, 0.22), rgba(0, 0, 0, 0.22)),
+    var(--fc);
+  box-shadow:
+    inset 0 0 0 1.5px #d6b45c,
+    inset 0 -6px 8px -4px rgba(0, 0, 0, 0.35);
+}
+.faction__flag svg {
+  filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.45));
+}
+.faction__flag svg path {
+  stroke: #f1d27a;
+}
+.faction__flag svg path[fill]:not([fill="none"]) {
+  fill: #f1d27a;
+}
+
+/* text set directly on the sky keeps a soft halo, so it stays readable over clouds */
+.home-copy .tagline,
+.home-copy .eyebrow,
+.home-points {
+  text-shadow:
+    0 0 12px rgba(250, 247, 238, 0.95),
+    0 0 2px rgba(250, 247, 238, 0.9);
+}

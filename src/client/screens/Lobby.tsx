@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { BookOpen, Check, Copy, Crown, LogOut, Pencil, Play, Share2, UserPlus, WifiOff } from "lucide-react";
-import { COLORS } from "../../domain/constants.ts";
+import { faction } from "../../domain/constants.ts";
 import type { ClientCommand } from "../../shared/protocol.ts";
 import type { RoomView } from "../../shared/view.ts";
 import { Avatar } from "../components/Avatar.tsx";
@@ -11,6 +11,8 @@ import { SoundToggle } from "../components/SoundToggle.tsx";
 import { cleanName } from "../../shared/protocol.ts";
 import { saveIdentity } from "../lib/session.ts";
 import { sfx } from "../lib/sfx.ts";
+import { useAutoFit } from "../lib/useAutoFit.ts";
+import { usePhoneLandscape } from "../components/OrientationGate.tsx";
 
 export function Lobby({
   view,
@@ -31,6 +33,8 @@ export function Lobby({
   const enough = count >= view.minPlayers;
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const [editing, setEditing] = useState(false);
+  // a phone held sideways never scrolls: the invite panel's text fits its height
+  const fitInvite = useAutoFit<HTMLElement>(usePhoneLandscape());
   const [draft, setDraft] = useState<Identity>({ name: me.name, color: me.color, emblem: me.emblem });
   const link = `${location.origin}/r/${view.code}`;
   const prevCount = useRef(count);
@@ -87,7 +91,7 @@ export function Lobby({
       </header>
 
       <div className="lobby-grid">
-        <section className="panel panel--solid lobby-invite">
+        <section ref={fitInvite} className="panel panel--solid lobby-invite">
           <span className="eyebrow">Room code</span>
           <button
             className="room-code-big room-code-big--btn"
@@ -123,8 +127,10 @@ export function Lobby({
           <div className="config config-rules">
             <span className="field-label">How a match ends</span>
             <p className="muted tiny">
-              No turn limit. The only win is to capture the CORE and hold it for 3 turn ends in a row. Players
-              can also agree a draw, and a match ends if everyone else leaves.
+              A match is 20 turns. If nobody has won by then, overtime follows in blocks of 5 turns (XXI–XXV,
+              XXVI–XXX, …) with the same rules, until someone wins. The only win is to capture the CORE and
+              hold it for 3 turn ends in a row. Players can also agree a draw, and a match ends if everyone
+              else leaves.
             </p>
           </div>
         </section>
@@ -158,8 +164,8 @@ export function Lobby({
                     <strong>
                       {m.name}
                       {m.id === view.you && <span className="muted"> (you)</span>}
-                      <span className="slot-faction" style={{ color: COLORS[m.color].deep }}>
-                        {COLORS[m.color].name}
+                      <span className="slot-faction" style={{ color: faction(m.color).deep }}>
+                        {faction(m.color).name}
                       </span>
                     </strong>
                     <span className="slot-status">
@@ -184,7 +190,7 @@ export function Lobby({
                   {m.id === view.you && (
                     <button
                       className="icon-btn"
-                      aria-label="Edit your name, colour and emblem"
+                      aria-label="Edit your name and zodiac flag"
                       onClick={() => {
                         setDraft({ name: me.name, color: me.color, emblem: me.emblem });
                         setEditing(true);
