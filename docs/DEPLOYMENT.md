@@ -37,8 +37,8 @@ Wrangler prints the URL, `https://confluence.<your-subdomain>.workers.dev`. The 
 The live site (`https://confluence.<subdomain>.workers.dev`) runs `prototype-v1`. This branch uses the same Worker name (`confluence`), so **`npm run deploy` from this branch replaces the live game**. Do it only with the owner's explicit release permission.
 
 1. **Check:** `npm run check`, then `npm run e2e:server` and `npm run e2e` in a second terminal. All must pass.
-2. **Preview without replacing production** (optional, still $0): `npx vite build && npx wrangler versions upload`. Wrangler prints a preview URL for the new version, while production keeps serving `prototype-v1`. Play a match there on a phone and a desktop.
-3. **Release:** `npm run deploy` (or `npx wrangler versions deploy` to promote the uploaded version).
+2. **Preview without replacing production** (optional, still $0): `npx vite build && npx wrangler deploy --name confluence-preview`. This creates a separate Worker at `https://confluence-preview.<subdomain>.workers.dev`, with its own rooms, seat cap and storage. The live `confluence` Worker keeps serving `prototype-v1`. Play a match there on a phone and a desktop. (`wrangler versions upload` is no use here: Cloudflare gives no preview URL to Workers that use Durable Objects.) Requests to the preview count towards the same account-wide daily free allowance. Remove the preview with `npx wrangler delete --name confluence-preview`.
+3. **Release:** `npm run deploy`.
 4. **After release:** open the live URL, create a room, join it from a second device, and play to turn 2.
 
 Players with a `prototype-v1` tab still open speak an older protocol: the server answers their messages with "Invalid message." and their room is gone. Reloading the page loads the new game. Release when no match is in progress (known issue: there is no friendly "new version, reload" prompt).

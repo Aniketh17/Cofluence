@@ -147,7 +147,7 @@ Fixed during QA:
 `docs/DEPLOYMENT.md` gives the full steps:
 
 1. Run `npm run check` and the e2e suite.
-2. Optionally, preview with `npx wrangler versions upload`. This gives a preview URL and leaves the live `prototype-v1` running.
+2. Preview on a separate Worker with `npx wrangler deploy --name confluence-preview` (done on 2026-12-10). It has its own URL and storage and leaves the live `prototype-v1` running.
 3. Release with `npm run deploy`.
 4. To undo, run `npx wrangler rollback`. The `prototype-v1` tag holds the old source.
 
